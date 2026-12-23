@@ -22,7 +22,7 @@ import {
   UserView,
 } from '../platform/domain/user/contract';
 import { askInParts, type UsersClient } from './ask-in-parts';
-import { ServicePause } from './service-pause';
+import { PAUSE, ServicePause } from './service-pause';
 import { SETTLE, type UsersCopy } from './users-copy';
 
 type Operation = (typeof ExternalUserModuleDef)['useCases'][number];
@@ -34,6 +34,13 @@ const unavailable = () =>
 
 const isUnavailable = (res: Answer) =>
   !res.ok && res.error.code === CoreErrors.SERVICE_UNAVAILABLE.code;
+
+type Unanswered = {
+  readonly uuid: string;
+  readonly until: number;
+  /** Когда о человеке последний раз пошли спрашивать после сбоя правки. */
+  askedAt?: number | undefined;
+};
 
 /**
  * Связь с живым сервисом по § 5 договора: копия моложе часа отвечает без
@@ -51,7 +58,7 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
    * исполниться. Ответ снимает только свою: повтор и другая правка о ней не
    * говорят.
    */
-  private readonly unanswered = new Set<{ uuid: string; until: number }>();
+  private readonly unanswered = new Set<Unanswered>();
 
   constructor(
     service: UsersClient<U>,
@@ -202,7 +209,7 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     const nick = command.uc === SyncNickUcDef.name;
     if (nick && this.service.holds()) return unavailable();
     const now = this.app.clock();
-    const sent = { uuid: uuid ?? '', until: now + SETTLE };
+    const sent: Unanswered = { uuid: uuid ?? '', until: now + SETTLE };
     for (const old of this.unanswered) {
       if (old.until <= now) this.unanswered.delete(old);
     }
@@ -212,6 +219,8 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     }
     const res: Answer = await this.service.dispatch(command, caller, trace);
     if (!isUnavailable(res)) this.unanswered.delete(sent);
+    // Кто читал, пока правка шла, о её исходе не узнал.
+    sent.askedAt = undefined;
     const user = v.safeParse(UserView, res.ok ? res.value : undefined);
     if (user.success) {
       await copy.keepEdit(user.output);
@@ -230,16 +239,24 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
 
   /**
    * О ком идти к сервису: в паузу — лишь о том, чья правка без ответа: она
-   * могла исполниться, а копия показала бы прежнее.
+   * могла исполниться, а копия показала бы прежнее. И о нём — раз за срок
+   * паузы: приложение читает человека по нескольку раз на одно сообщение.
    */
   private worthAsking<T extends string | undefined>(uuids: readonly T[]): T[] {
-    if (uuids.length === 0 || !this.service.holds()) return [...uuids];
+    if (uuids.length === 0) return [];
+    const held = this.service.holds();
     const now = this.app.clock();
-    const edited = new Set<string | undefined>();
-    for (const { uuid, until } of this.unanswered) {
-      if (now < until) edited.add(uuid);
+    const due = new Set<string | undefined>();
+    for (const edit of this.unanswered) {
+      if (now >= edit.until || !uuids.some((uuid) => uuid === edit.uuid)) {
+        continue;
+      }
+      const passed = now - (edit.askedAt ?? Number.NEGATIVE_INFINITY);
+      if (held && passed >= 0 && passed < PAUSE) continue;
+      edit.askedAt = now;
+      due.add(edit.uuid);
     }
-    return uuids.filter((uuid) => edited.has(uuid));
+    return held ? uuids.filter((uuid) => due.has(uuid)) : [...uuids];
   }
 
   private reportLost(uuids: readonly string[]): void {

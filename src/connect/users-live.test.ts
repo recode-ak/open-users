@@ -615,6 +615,50 @@ describe('пауза после сбоя: сервис завис', () => {
     expect(service.requests).toEqual(['getUsersByIds:1']);
   });
 
+  it('правка без ответа, сервис всё висит — о её человеке ждут раз в 10 секунд, а не каждое чтение', async () => {
+    const { app, pass, hang } = await stale();
+    hang();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    service.requests.length = 0;
+
+    for (const _ of [1, 2, 3]) {
+      expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+      expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    }
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+
+    pass(10_000);
+    for (const _ of [1, 2, 3]) expectOk(await app.byNumber(1));
+    expect(service.requests).toHaveLength(2);
+  });
+
+  it('после новой зависшей правки её человека спрашивают снова', async () => {
+    const { app, hang, revive } = await stale();
+    hang();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    expectOk(await app.byNumber(1));
+    expectErr(await app.rename('Анюта'), 'SERVICE_UNAVAILABLE');
+    revive();
+    expectOk(await direct().rename('Анюта'));
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Анюта');
+  });
+
+  it('чтение, пока правка ещё шла, вопроса после её сбоя не отменяет', async () => {
+    const { app, pass, revive } = await stale();
+    service.around = async (run) => {
+      if (service.requests.at(-1) !== 'renameUser') return run();
+      expectOk(await app.byNumber(1));
+      pass(3000);
+      return new Response('обрыв');
+    };
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    revive();
+    expectOk(await direct().rename('Аня'));
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Аня');
+  });
+
   it.each([
     ['другую правку', () => new Response(null), true],
     [
