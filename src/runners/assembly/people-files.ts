@@ -22,6 +22,11 @@ export class PeopleFiles {
     return PeopleIntake.of(await readJson(source), skip);
   }
 
+  /** Примет ли каталог людей; нет — исключение. */
+  async refuseUsed(): Promise<void> {
+    await PeopleIntake.refuseUsed(peoplePath(this.dataDir));
+  }
+
   /** Запись — под замком каталога: сервис на нём не работает. */
   async save(intake: PeopleIntake): Promise<void> {
     const lock = DataDirLock.take(this.dataDir);

@@ -58,16 +58,64 @@ async function start(vars: Record<string, string> = {}) {
   return { proc, line, url: /http:\S+\d/.exec(line)?.[0] ?? '' };
 }
 
-it(
-  'запуск: адрес и число людей; сигнал — выход с кодом 0',
-  async () => {
+it.each(['SIGTERM', 'SIGINT'] as const)(
+  'запуск: адрес и число людей; %s — выход с кодом 0',
+  async (signal) => {
     await seed();
     const { proc, line, url } = await start();
 
     expect(line).toContain('людей — 1');
     expect((await fetch(`${url}/health`)).status).toBe(200);
-    proc.kill('SIGTERM');
+    proc.kill(signal);
     expect(await proc.exited).toBe(0);
+  },
+  LIMIT,
+);
+
+it(
+  'остановка: начатый запрос доработан, а каталог до тех пор занят',
+  async () => {
+    await seed();
+    const { proc, url } = await start();
+    const received = Promise.withResolvers<string>();
+    let text = '';
+    const socket = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: Number(new URL(url).port),
+      socket: {
+        data: (_, chunk) => {
+          text += chunk.toString();
+        },
+        close: () => received.resolve(text),
+      },
+    });
+    // Тело недослано: запрос начат, но ответа ещё нет.
+    socket.write(
+      'POST /api/user HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{',
+    );
+    socket.flush();
+    await Bun.sleep(300);
+    proc.kill('SIGTERM');
+
+    const second = await finish(MAIN, ['start']);
+    expect(second.stderr).toContain('занят другим процессом');
+    expect(proc.exitCode).toBeNull();
+    socket.write('}');
+    socket.flush();
+    expect(await received.promise).toStartWith('HTTP/1.1 400');
+    expect(await proc.exited).toBe(0);
+  },
+  LIMIT,
+);
+
+it(
+  'опечатка в каталоге — отказ, каталог не создаётся',
+  async () => {
+    const wrong = join(dir, 'dtaa');
+    const res = await finish(MAIN, ['start'], { APP_DATA_DIR: wrong });
+
+    expect(res.code).toBe(EXIT_CONFIG);
+    expect(res.stderr).toContain(`Каталога данных нет: ${wrong}`);
   },
   LIMIT,
 );

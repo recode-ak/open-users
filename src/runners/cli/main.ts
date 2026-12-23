@@ -19,13 +19,14 @@ let lock: DataDirLock | undefined;
 try {
   env = new RunnerEnv(process.env).toAppEnv();
   // Сервис работает на этом каталоге — второй писатель терял бы людей.
-  lock = DataDirLock.take(env.dataDir);
+  if (process.argv[2] === 'call') lock = DataDirLock.take(env.dataDir);
 } catch (error) {
+  env = undefined;
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = EXIT_CONFIG;
 }
 
-if (env !== undefined && lock !== undefined) {
+if (env !== undefined) {
   const app = new App(env);
   const stop = app.start();
   try {
@@ -35,6 +36,6 @@ if (env !== undefined && lock !== undefined) {
     });
   } finally {
     stop();
-    lock.release();
+    lock?.release();
   }
 }

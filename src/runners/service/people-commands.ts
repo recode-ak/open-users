@@ -10,7 +10,7 @@ export const USAGE = [
   'Использование: APP_DATA_DIR=<каталог> bun src/runners/service/main.ts <команда>',
   '  start — запустить сервис; нужен APP_PORT',
   '  import <файл людей> [--skip <uuid>]… [--write] — принять людей; без --write — предпросмотр',
-  '  compare <копия или файл людей>… — чем сервис с ними расходится; код 2 — расхождения есть',
+  '  compare <копия или файл людей>… — чем сервис с ними расходится; код 2 — расхождения или отказ',
 ].join('\n');
 
 /**
@@ -75,6 +75,7 @@ export class PeopleCommands {
     }
     const { summary } = intake.value;
     this.summary(summary);
+    await this.files.refuseUsed();
     if (!write) {
       this.out('Ничего не записано. Записать — то же с --write');
       return EXIT_OK;
@@ -119,8 +120,11 @@ export class PeopleCommands {
 
   /** Печатает расхождения; `true` — их нет. */
   private differences(found: PeopleComparison): boolean {
-    const { missing, onlyInService, differs, clashes } = found;
+    const { missing, onlyInService, differs, clashes, renamed } = found;
     const lines: string[] = [];
+    if (renamed.length > 0) {
+      this.out(`Имя приведено при приёме: ${renamed.join(', ')}`);
+    }
     if (missing.length > 0) lines.push(`Нет в сервисе: ${missing.join(', ')}`);
     if (onlyInService.length > 0) {
       // Копия знает лишь тех, о ком приложение спрашивало.

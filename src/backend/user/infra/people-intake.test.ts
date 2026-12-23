@@ -145,6 +145,18 @@ describe('отказ', () => {
     ).toEqual(['в файле нет списка людей']);
   });
 
+  it('под пропуск попали двое — отказ: по uuid их не разделить', () => {
+    expect(
+      problems([anna, boris, { ...boris, telegramId: 5 }], [id(2)]),
+    ).toEqual([`пропустить нельзя, uuid ${id(2)} у записей 2, 3`]);
+  });
+
+  it('день регистрации вне календаря — место, а не сбой', () => {
+    expect(problems([{ ...anna, createdAt: 9e15 }])).toEqual([
+      `запись 1 (${id(1)}): createdAt`,
+    ]);
+  });
+
   it('пропустить просят того, кого в файле нет', () => {
     expect(problems([anna], [id(7)])).toEqual([
       `пропустить некого, такого uuid нет: ${id(7)}`,
@@ -168,6 +180,14 @@ describe('запись', () => {
         version: 0,
       },
     ]);
+    expect(readdirSync(dir)).toEqual(['user.user.json']);
+  });
+
+  it('остатки убитого приёма убирает', async () => {
+    await Bun.write(`${target}.import.123.abc.tmp`, '[');
+    await Bun.write(`${target}.import`, '[]');
+    await intake([anna]).save(target);
+
     expect(readdirSync(dir)).toEqual(['user.user.json']);
   });
 

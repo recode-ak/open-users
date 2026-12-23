@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stored, T0, T1 } from '../../platform/domain/user/testing';
@@ -22,6 +22,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'commands-'));
   data = join(dir, 'data');
   source = join(dir, 'users.json');
+  mkdirSync(data);
   out = [];
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -45,7 +46,8 @@ describe('import', () => {
       'Отброшено: roles — у 2',
       'Ничего не записано. Записать — то же с --write',
     ]);
-    expect(readdirSync(dir)).toEqual(['users.json']);
+    expect(readdirSync(dir)).toEqual(['data', 'users.json']);
+    expect(readdirSync(data)).toEqual([]);
     expect(await Bun.file(source).text()).toBe(before);
   });
 
@@ -82,6 +84,15 @@ describe('import', () => {
     expect(out).toContain(`Имя очищено: ${id(1)}`);
     expect(out).toContain(`Имя непригодно, станет «Без имени»: ${id(2)}`);
     expect(out.join()).not.toMatch(/Анна|@anna/);
+  });
+
+  it('предпросмотр отказывает там же, где откажет запись', async () => {
+    await give(source, [pupil(1)]);
+    mkdirSync(join(data, 'oplog'), { recursive: true });
+
+    expect(await run('import', source)).toBe(EXIT_REJECTED);
+    expect(out).toContain('Людей: 1');
+    expect(out.at(-1)).toContain('возьми чистый каталог');
   });
 
   it('пары — отказ, не записано даже с --write', async () => {
@@ -134,6 +145,19 @@ describe('compare', () => {
       `Только в сервисе: ${id(4)}`,
       `Другие поля у ${id(1)}: name; файл — 2026-06-01T10:00:00.000Z, правка в сервисе — 2026-06-02T00:00:00.000Z`,
       `Один номер, разные uuid: в файле ${id(2)}, в сервисе ${id(9)}`,
+    ]);
+  });
+
+  it('приведённые имена названы, но это не расхождение', async () => {
+    await give(people(), [
+      stored({ uuid: id(1), telegramId: 5001, name: 'Анна Иванова' }),
+    ]);
+    await give(source, [pupil(1, { name: 'Анна\nИванова' })]);
+
+    expect(await run('compare', source)).toBe(EXIT_OK);
+    expect(out.slice(1)).toEqual([
+      `Имя приведено при приёме: ${id(1)}`,
+      'Расхождений нет',
     ]);
   });
 

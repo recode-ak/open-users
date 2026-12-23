@@ -46,8 +46,12 @@ const isUnavailable = (res: Answer) =>
  */
 export class UsersConnection<U extends Identified> implements UsersClient<U> {
   private readonly service: ServicePause<U>;
-  /** Чья правка имени или пояса ещё без ответа и до какого времени ему верим. */
-  private readonly unanswered = new Map<string, number>();
+  /**
+   * Правки имени и пояса без ответа: чья и до какого времени она ещё может
+   * исполниться. Ответ снимает только свою: повтор и другая правка о ней не
+   * говорят.
+   */
+  private readonly unanswered = new Set<{ uuid: string; until: number }>();
 
   constructor(
     service: UsersClient<U>,
@@ -197,14 +201,17 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     // Сверка ника повторится при следующем обращении: ждать её незачем.
     const nick = command.uc === SyncNickUcDef.name;
     if (nick && this.service.holds()) return unavailable();
+    const now = this.app.clock();
+    const sent = { uuid: uuid ?? '', until: now + SETTLE };
+    for (const old of this.unanswered) {
+      if (old.until <= now) this.unanswered.delete(old);
+    }
     if (uuid !== undefined) {
-      if (!nick) this.unanswered.set(uuid, this.app.clock() + SETTLE);
+      if (!nick) this.unanswered.add(sent);
       await copy.doubt(uuid);
     }
     const res: Answer = await this.service.dispatch(command, caller, trace);
-    if (uuid !== undefined && !nick && !isUnavailable(res)) {
-      this.unanswered.delete(uuid);
-    }
+    if (!isUnavailable(res)) this.unanswered.delete(sent);
     const user = v.safeParse(UserView, res.ok ? res.value : undefined);
     if (user.success) {
       await copy.keepEdit(user.output);
@@ -228,9 +235,11 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
   private worthAsking<T extends string | undefined>(uuids: readonly T[]): T[] {
     if (uuids.length === 0 || !this.service.holds()) return [...uuids];
     const now = this.app.clock();
-    return uuids.filter(
-      (uuid) => uuid !== undefined && now < (this.unanswered.get(uuid) ?? 0),
-    );
+    const edited = new Set<string | undefined>();
+    for (const { uuid, until } of this.unanswered) {
+      if (now < until) edited.add(uuid);
+    }
+    return uuids.filter((uuid) => edited.has(uuid));
   }
 
   private reportLost(uuids: readonly string[]): void {

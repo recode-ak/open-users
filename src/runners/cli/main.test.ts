@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DataDirLock } from '../assembly/data-dir-lock';
 import { EXIT_CONFIG } from './runner-cli';
 
 // Точка входа целиком: окружение процесса → приложение → код выхода.
@@ -38,6 +39,16 @@ it('whoami — вызывающий из резолвера приложения
 
   expect(res.code).toBe(0);
   expect(JSON.parse(res.stdout)).toEqual({ kind: 'guest' });
+}, 30_000);
+
+it('справка и whoami каталог не занимают', () => {
+  const lock = DataDirLock.take(dir);
+  try {
+    expect(run({ APP_DATA_DIR: dir }, ['whoami']).code).toBe(0);
+    expect(run({ APP_DATA_DIR: dir }, ['call', 'a.b']).code).toBe(EXIT_CONFIG);
+  } finally {
+    lock.release();
+  }
 }, 30_000);
 
 it('call — Result JSON в stdout; модуль не подключён — код 2', () => {

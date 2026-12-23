@@ -615,6 +615,50 @@ describe('пауза после сбоя: сервис завис', () => {
     expect(service.requests).toEqual(['getUsersByIds:1']);
   });
 
+  it.each([
+    ['другую правку', () => new Response(null), true],
+    [
+      'повтор — «первая ещё исполняется»',
+      () =>
+        Response.json(
+          {
+            ok: false,
+            error: { code: 'REQUEST_CONFLICT', kind: 'conflict', payload: {} },
+          },
+          { status: 409 },
+        ),
+      false,
+    ],
+  ])(
+    'ответ на %s не снимает сомнения с той, что без ответа',
+    async (_, conflict, live) => {
+      const { app, hang, revive } = await stale(BORIS.uuid);
+      hang();
+      expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+      if (live) revive();
+      else service.around = async () => conflict();
+      await (live ? app.setTimeZone('Asia/Almaty') : app.rename('Аня'));
+      hang();
+      expectOk(await app.byIds(BORIS.uuid));
+      revive();
+      expectOk(await direct().rename('Аня'));
+
+      expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+    },
+  );
+
+  it('быстрый отказ снимает и начатую паузу: сервис уже не висит', async () => {
+    const { app, hang } = await stale(BORIS.uuid);
+    hang();
+    expectOk(await app.byIds(BORIS.uuid));
+    hang(5);
+    expectErr(await app.register(3), 'SERVICE_UNAVAILABLE');
+    service.requests.length = 0;
+
+    expectOk(await app.byIds(BORIS.uuid));
+    expect(service.requests).toHaveLength(1);
+  });
+
   it('после минуты зависшей правки её человек ждёт, как все', async () => {
     const { app, pass, hang } = await stale();
     hang();

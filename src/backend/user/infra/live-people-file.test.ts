@@ -38,23 +38,33 @@ describe('проверка перед запуском', () => {
   });
 
   it.each([
-    ['пустой файл', ''],
-    ['оборван', '[{"name":"Анна"'],
-    ['не список', '{"name":"Анна"}'],
-    ['битая запись', JSON.stringify([{ name: 'Анна', telegramId: 777 }])],
+    ['пустой файл', 'не JSON', ''],
+    ['оборван', 'не JSON', '[{"name":"Анна"'],
+    ['не список', 'не список', '{"name":"Анна"}'],
+    ['null', 'не список', 'null'],
+    [
+      'битая запись',
+      '0.uuid',
+      JSON.stringify([{ name: 'Анна', telegramId: 777 }]),
+    ],
     [
       'один номер у двоих',
+      'повтор uuid или номера',
       JSON.stringify([anna(), { ...anna(), uuid: BORIS }]),
     ],
-  ])('%s — отказ без имён и номеров', async (_, text) => {
+  ])('%s — отказ без имён и номеров', async (_, what, text) => {
     await Bun.write(path, text);
 
     const error: Error = await people.check().then(
       () => new Error('проверка прошла'),
       (reason) => reason,
     );
-    expect(error.message).toContain('файл людей испорчен');
-    expect(error.message).not.toMatch(/Анна|777|100/);
+    expect(error.message).toContain(`испорчен: ${what}`);
+    expect(error.message).toContain(path);
+    // Починили — всё равно до перезапуска.
+    await Bun.write(path, JSON.stringify([anna()]));
+    await expect(people.read()).rejects.toThrow('до перезапуска');
+    expect(error.message).not.toMatch(/Анна|777|: 100/);
   });
 });
 
@@ -69,6 +79,36 @@ describe('потеря на ходу', () => {
     expect(await Bun.file(path).exists()).toBe(false);
     await Bun.write(path, JSON.stringify([anna()]));
     await expect(people.read()).rejects.toThrow('до перезапуска');
+  });
+
+  it('подменили старым, пока никто не читал: людей меньше — отказ', async () => {
+    const boris = stored({ uuid: BORIS, telegramId: 200 });
+    await Bun.write(path, JSON.stringify([anna()]));
+    await people.read();
+    await people.write([anna(), boris]);
+    await Bun.write(path, JSON.stringify([anna()]));
+
+    await expect(people.read()).rejects.toThrow('людей стало меньше (1 из 2)');
+    await expect(people.write([])).rejects.toThrow('до перезапуска');
+  });
+
+  it('чтение, которое обогнала запись нового человека, — не потеря', async () => {
+    const old = [anna()];
+    const slow = new JsonFile(path);
+    const started = Promise.withResolvers<void>();
+    const go = Promise.withResolvers<void>();
+    slow.read = async () => {
+      started.resolve();
+      await go.promise;
+      return old;
+    };
+    const live = new LivePeopleFile(slow);
+    const reading = live.read();
+    await started.promise;
+    await live.write([anna(), stored({ uuid: BORIS, telegramId: 200 })]);
+    go.resolve();
+
+    expect(await reading).toEqual(old);
   });
 
   it('файл испортился и починен — тоже до перезапуска', async () => {

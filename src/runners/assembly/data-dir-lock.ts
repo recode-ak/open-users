@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -9,24 +9,36 @@ import { join } from 'node:path';
  * поднимется сам. Данных в файле нет.
  */
 export class DataDirLock {
+  /** Взятые: без ссылки сборщик мусора закрыл бы базу и снял замок. */
+  private static readonly held = new Set<DataDirLock>();
+
   private constructor(private readonly db: Database) {}
 
-  /** Занимает каталог; занят — исключение. */
+  /**
+   * Занимает каталог; занят — исключение. Каталога нет — тоже: он создался бы
+   * по опечатке, и людей приняли бы не туда.
+   */
   static take(dir: string): DataDirLock {
-    mkdirSync(dir, { recursive: true });
-    const db = new Database(join(dir, '.lock'), { create: true });
+    if (!existsSync(dir)) throw new Error(`Каталога данных нет: ${dir}`);
+    let db: Database | undefined;
     try {
+      db = new Database(join(dir, '.lock'), { create: true });
       db.run('BEGIN EXCLUSIVE');
     } catch (error) {
-      db.close();
-      if (!isBusy(error)) throw error;
-      throw new Error(`Каталог данных занят другим процессом: ${dir}`);
+      db?.close();
+      const reason = isBusy(error)
+        ? 'Каталог данных занят другим процессом'
+        : `Каталог данных не занять (${error instanceof Error ? error.message : error})`;
+      throw new Error(`${reason}: ${dir}`);
     }
-    return new DataDirLock(db);
+    const lock = new DataDirLock(db);
+    DataDirLock.held.add(lock);
+    return lock;
   }
 
   release(): void {
     this.db.close();
+    DataDirLock.held.delete(this);
   }
 }
 

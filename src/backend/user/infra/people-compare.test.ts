@@ -28,6 +28,7 @@ it('копия приложения: потерянные, другие поля
       { uuid: id(2), fields: ['name', 'timeZone'], seenAt: T0, updatedAt: T1 },
     ],
     clashes: [],
+    renamed: [],
   });
 });
 
@@ -55,6 +56,7 @@ it('файл школы: роли не мешают; день правки — �
     onlyInService: [id(3)],
     differs: [{ uuid: id(2), fields: ['name'], seenAt: T1, updatedAt: T0 }],
     clashes: [],
+    renamed: [],
   });
 });
 
@@ -66,6 +68,28 @@ it('один номер при разных uuid — отдельно, а не �
     onlyInService: [],
     clashes: [{ inFile: id(1), inService: id(9) }],
   });
+});
+
+it('имя, приведённое при приёме, — не расхождение, а правка после него — да', () => {
+  const school = [
+    person(1, { name: 'Анна\nИванова' }),
+    person(2, { name: '@boris' }),
+    person(3, { name: '@vera' }),
+  ];
+  const service = [
+    person(1, { name: 'Анна Иванова' }),
+    person(2, { name: 'Без имени', nameSource: 'default' }),
+    person(3, { name: 'Вера', nameSource: 'given' }),
+  ];
+
+  expect(comparePeople(service, school)).toMatchObject({
+    renamed: [id(1), id(2)],
+    differs: [{ uuid: id(3) }],
+  });
+});
+
+it('пустой файл — исключение: сверять не с чем', () => {
+  expect(() => comparePeople([person(1)], [])).toThrow('сверять не с чем');
 });
 
 it('файл не похож ни на копию, ни на людей — исключение без значений', () => {

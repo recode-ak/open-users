@@ -1,14 +1,11 @@
 import { existsSync } from 'node:fs';
-import { rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readdir, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { err, ok, type Result } from 'dmg-core';
 import { JsonFile } from 'dmg-core/app';
 import * as v from 'valibot';
-import {
-  USER_NAME_DEFAULT,
-  UserArDef,
-  UserName,
-} from '../../../platform/domain/user';
+import { UserArDef } from '../../../platform/domain/user';
+import { withIntakeName } from './intake-name';
 import { UserRows } from './user.json-repo';
 
 type Row = v.InferOutput<typeof UserRows>[number];
@@ -29,14 +26,6 @@ export type IntakeSummary = {
   /** Чужое поле → у скольких людей отброшено. */
   readonly dropped: Readonly<Record<string, number>>;
   readonly skipped: readonly string[];
-};
-
-/** Имя по правилу операций: иначе его чтение роняло бы приложения. */
-const named = (row: Row): Row => {
-  const name = v.safeParse(UserName, row.name);
-  return name.success
-    ? { ...row, name: name.output }
-    : { ...row, name: USER_NAME_DEFAULT, nameSource: 'default' };
 };
 
 const RecordOf = v.record(v.string(), v.unknown());
@@ -75,6 +64,16 @@ export class PeopleIntake {
     if (unknown.length > 0) {
       return err([`пропустить некого, такого uuid нет: ${unknown.join(', ')}`]);
     }
+    for (const uuid of skip) {
+      const places = records.flatMap((record, index) =>
+        uuidOf(record) === uuid ? [index + 1] : [],
+      );
+      if (places.length > 1) {
+        return err([
+          `пропустить нельзя, uuid ${uuid} у записей ${places.join(', ')}`,
+        ]);
+      }
+    }
     const rows: Row[] = [];
     const cleaned: string[] = [];
     const unfit: string[] = [];
@@ -95,7 +94,11 @@ export class PeopleIntake {
         problems.push(`${place}: ${[...new Set(places)].join(', ')}`);
         continue;
       }
-      const row = named(parsed.output);
+      if (Number.isNaN(new Date(parsed.output.createdAt).getTime())) {
+        problems.push(`${place}: createdAt`);
+        continue;
+      }
+      const row = withIntakeName(parsed.output);
       rows.push(row);
       if (row.name !== parsed.output.name) {
         (row.nameSource === 'default' ? unfit : cleaned).push(row.uuid);
@@ -133,6 +136,7 @@ export class PeopleIntake {
    */
   async save(path: string): Promise<void> {
     await PeopleIntake.refuseUsed(path);
+    await PeopleIntake.removeDrafts(path);
     const draft = new JsonFile(`${path}.import`);
     try {
       await draft.write(this.rows);
@@ -147,10 +151,21 @@ export class PeopleIntake {
     }
   }
 
-  private static async refuseUsed(path: string): Promise<void> {
+  /** Убитый на полпути приём оставляет черновик с именами и номерами. */
+  private static async removeDrafts(path: string): Promise<void> {
+    const dir = dirname(path);
+    if (!existsSync(dir)) return;
+    for (const name of await readdir(dir)) {
+      if (name.startsWith(`${basename(path)}.import`))
+        await rm(join(dir, name));
+    }
+  }
+
+  /** Можно ли сюда принимать: предпросмотр откажет там же, где запись. */
+  static async refuseUsed(path: string): Promise<void> {
     if (existsSync(join(dirname(path), 'oplog'))) {
       throw new Error(
-        'сервис на этом каталоге уже работал: потерянных людей поднимают из снимка',
+        'на этом каталоге уже вызывали операции (oplog): потерянных людей поднимают из снимка; людей здесь ещё не было — возьми чистый каталог',
       );
     }
     let rows: unknown;

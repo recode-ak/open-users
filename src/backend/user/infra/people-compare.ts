@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { UserArDef, UserView } from '../../../platform/domain/user';
+import { withIntakeName } from './intake-name';
 
 const People = v.array(UserArDef.state);
 /** Копия приложения: `UsersCopy` из `src/connect`. */
@@ -24,6 +25,8 @@ export type PeopleComparison = {
     /** Последняя правка в сервисе. */
     readonly updatedAt: number;
   }[];
+  /** Отличие — только имя, приведённое при приёме: расхождением не считается. */
+  readonly renamed: readonly string[];
   /** Один номер Telegram при разных uuid: человека завели заново. */
   readonly clashes: readonly {
     readonly inFile: string;
@@ -31,7 +34,12 @@ export type PeopleComparison = {
   }[];
 };
 
-type Seen = { readonly user: UserView; readonly seenAt: number | undefined };
+type Seen = {
+  readonly user: UserView;
+  readonly seenAt: number | undefined;
+  /** Каким человека сделал бы приём; у копии приложения его нет. */
+  readonly taken?: UserView;
+};
 
 /** Чем люди сервиса расходятся с копией приложения или файлом школы. */
 export function comparePeople(
@@ -46,7 +54,8 @@ export function comparePeople(
   const missing: string[] = [];
   const clashes: PeopleComparison['clashes'][number][] = [];
   const differs: PeopleComparison['differs'][number][] = [];
-  for (const { user, seenAt } of seen) {
+  const renamed: string[] = [];
+  for (const { user, seenAt, taken } of seen) {
     const row = byUuid.get(user.uuid);
     if (row === undefined) {
       const twin = byNumber.get(user.telegramId);
@@ -54,8 +63,14 @@ export function comparePeople(
       else missing.push(user.uuid);
       continue;
     }
-    const fields = FIELDS.filter((field) => row[field] !== user[field]);
+    const differing = (other: UserView) =>
+      FIELDS.filter((field) => row[field] !== other[field]);
+    const fields = differing(user);
     if (fields.length === 0) continue;
+    if (taken && differing(taken).length === 0) {
+      renamed.push(user.uuid);
+      continue;
+    }
     const { uuid, updatedAt } = row;
     differs.push({ uuid, fields, seenAt, updatedAt });
   }
@@ -69,6 +84,7 @@ export function comparePeople(
       .map(({ uuid }) => uuid)
       .filter((uuid) => !inFile.has(uuid) && !twins.has(uuid)),
     differs,
+    renamed,
     clashes,
   };
 }
@@ -77,6 +93,9 @@ function readSeen(file: unknown): {
   source: PeopleComparison['source'];
   seen: readonly Seen[];
 } {
+  if (Array.isArray(file) && file.length === 0) {
+    throw new Error('в файле никого нет: сверять не с чем');
+  }
   const copy = parseAs(Copy, file);
   if (copy) {
     return {
@@ -91,7 +110,11 @@ function readSeen(file: unknown): {
   }
   return {
     source: 'people',
-    seen: people.map((user) => ({ user, seenAt: user.updatedAt })),
+    seen: people.map((user) => ({
+      user,
+      seenAt: user.updatedAt,
+      taken: withIntakeName(user),
+    })),
   };
 }
 
