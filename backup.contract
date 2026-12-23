@@ -1,0 +1,23 @@
+# Контракт бэкапа open-users (v1): читает оркестратор бэкапов сервера.
+# Порядок работы со снимками — docs/guides/deploy.md.
+
+BACKUP_CONTRACT_VERSION=1
+BACKUP_ENABLED=1
+
+# Плановый снимок; запускается из корня проекта.
+BACKUP_CMD="bash scripts/backup.sh scheduled"
+
+# Снимки и источник — относительно корня проекта.
+BACKUP_DIR="db-backups"
+BACKUP_SOURCE="data/user.user.json"
+
+# Предельный возраст свежего снимка, часы.
+BACKUP_MAX_AGE_HOURS=26
+
+# Сколько снимков держать на месте.
+BACKUP_LOCAL_KEEP_DAILY=7
+BACKUP_LOCAL_KEEP_WEEKLY=4
+BACKUP_LOCAL_KEEP_MONTHLY=6
+
+# Не чаще одного снимка в час.
+BACKUP_MIN_INTERVAL_MINUTES=60
