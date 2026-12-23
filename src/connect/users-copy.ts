@@ -1,0 +1,110 @@
+import { serializeError } from 'dmg-core';
+import { type AppContext, JsonFile } from 'dmg-core/app';
+import * as v from 'valibot';
+import { UserView } from '../platform/domain/user/contract';
+
+/** Человек и когда о нём ответил сервис; `0` — ответу больше не верим. */
+const Entry = v.object({ user: UserView, at: v.number() });
+const Entries = v.array(Entry);
+
+type Entry = v.InferOutput<typeof Entry>;
+
+/**
+ * Копия людей приложения: всё, что ответил сервис, — в памяти и в файле. Битый
+ * файл — исключение, и он не перезаписывается: по копиям восстанавливают людей.
+ * Файл — одному процессу. Не записался — ошибка в журнал, ответ не страдает.
+ */
+export class UsersCopy {
+  private readonly file: JsonFile;
+  private loaded: Promise<Map<string, Entry>> | undefined;
+  private writing = Promise.resolve();
+  /** Счётчик правок и какая из них была у человека последней. */
+  private edits = 0;
+  private readonly editedAt = new Map<string, number>();
+
+  constructor(
+    path: string,
+    private readonly maxAge: number,
+    private readonly app: Pick<AppContext, 'clock' | 'logger'>,
+  ) {
+    this.file = new JsonFile(path);
+  }
+
+  async byId(uuid: string): Promise<Entry | undefined> {
+    return (await this.entries()).get(uuid);
+  }
+
+  async byTelegramId(telegramId: number): Promise<Entry | undefined> {
+    const entries = [...(await this.entries()).values()];
+    return entries.find(({ user }) => user.telegramId === telegramId);
+  }
+
+  isFresh({ at }: Entry): boolean {
+    const age = this.app.clock() - at;
+    return age >= 0 && age < this.maxAge;
+  }
+
+  /** Отметка перед чтением: ответ, который обогнала правка, копию не меняет. */
+  mark(): number {
+    return this.edits;
+  }
+
+  /** Ответ чтения, начатого на отметке `since`. */
+  async keepRead(users: readonly UserView[], since: number): Promise<void> {
+    await this.put(
+      users.filter(({ uuid }) => (this.editedAt.get(uuid) ?? 0) <= since),
+    );
+  }
+
+  /** Ответ удачной правки. */
+  async keepEdit(user: UserView): Promise<void> {
+    this.editedAt.set(user.uuid, ++this.edits);
+    await this.put([user]);
+  }
+
+  /** Правка не удалась, записалось ли — неизвестно: следующее чтение идёт к сервису. */
+  async doubt(uuid: string): Promise<void> {
+    this.editedAt.set(uuid, ++this.edits);
+    const entries = await this.entries();
+    const entry = entries.get(uuid);
+    if (entry === undefined) return;
+    entries.set(uuid, { ...entry, at: 0 });
+    await this.save(entries);
+  }
+
+  private async put(users: readonly UserView[]): Promise<void> {
+    if (users.length === 0) return;
+    const entries = await this.entries();
+    const at = this.app.clock();
+    for (const user of users) entries.set(user.uuid, { user, at });
+    await this.save(entries);
+  }
+
+  private entries(): Promise<Map<string, Entry>> {
+    this.loaded ??= this.load().catch((error: unknown) => {
+      this.loaded = undefined;
+      throw error;
+    });
+    return this.loaded;
+  }
+
+  private async load(): Promise<Map<string, Entry>> {
+    const raw = await this.file.read();
+    const entries = raw === undefined ? [] : v.parse(Entries, raw);
+    return new Map(entries.map((entry) => [entry.user.uuid, entry]));
+  }
+
+  /** По очереди: иначе более старая запись легла бы поверх новой. */
+  private save(entries: Map<string, Entry>): Promise<void> {
+    this.writing = this.writing
+      .then(() => this.file.write([...entries.values()]))
+      .catch((error: unknown) => {
+        this.app.logger.error(
+          'open-users',
+          'Копия людей не записана в файл',
+          serializeError(error),
+        );
+      });
+    return this.writing;
+  }
+}

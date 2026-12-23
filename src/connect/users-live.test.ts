@@ -1,0 +1,492 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdir, rm } from 'node:fs/promises';
+import { type Identified, SystemCaller, UserCaller } from 'dmg-core';
+import { ApiApp } from 'dmg-core/app';
+import {
+  expectErr,
+  expectOk,
+  TEST_NOW,
+  testAppContext,
+  testTrace,
+  testUuid,
+  useTempDir,
+} from 'dmg-core/testing';
+import {
+  GetUserByTelegramIdUcDef,
+  GetUsersByIdsUcDef,
+  RegisterByTelegramUcDef,
+  RenameUserUcDef,
+  SetTimeZoneUcDef,
+  SyncNickUcDef,
+  UserModuleDef,
+} from 'open-users';
+import { person, type UsersSource, users } from 'open-users/connect';
+import { LiveService } from './live-service.fixture';
+
+// Приложение на живом сервисе: настоящий HTTP на этой же машине, сервис
+// включают и выключают. Случаи — таблица § 5 договора.
+
+const HOUR = 3_600_000;
+const ANNA = { uuid: testUuid(1), name: 'Анна', telegramId: 1 };
+const BORIS = { uuid: testUuid(2), name: 'Борис', telegramId: 2 };
+const STRANGER = testUuid(9);
+const system = new SystemCaller<Identified>({
+  kind: 'app',
+  module: 'app',
+  name: 'probe',
+});
+const anna = new UserCaller<Identified>({ uuid: ANNA.uuid });
+
+const dir = useTempDir('open-users-copy-');
+const copyFile = () => dir().file('copy.json');
+let service: LiveService;
+
+beforeEach(() => {
+  service = new LiveService(ANNA, BORIS);
+});
+afterEach(() => service.down());
+
+/** Приложение-потребитель: операции людей через свой `ApiApp`. */
+function start(source: UsersSource) {
+  const context = testAppContext();
+  const api = new ApiApp<Identified>(context.app, [users(source)]);
+  return {
+    logs: context.logs,
+    later: (ms: number) => context.setNow(TEST_NOW + ms),
+    byIds: (...userIds: string[]) =>
+      api.dispatch(
+        UserModuleDef,
+        GetUsersByIdsUcDef.command({ userIds }),
+        system,
+        testTrace(),
+      ),
+    byNumber: (telegramId: number) =>
+      api.dispatch(
+        UserModuleDef,
+        GetUserByTelegramIdUcDef.command({ telegramId }),
+        system,
+        testTrace(),
+      ),
+    register: (telegramId: number, name = 'Вера') =>
+      api.dispatch(
+        UserModuleDef,
+        RegisterByTelegramUcDef.command({ telegramId, name }),
+        system,
+        testTrace(),
+      ),
+    rename: (name: string, caller = anna) =>
+      api.dispatch(
+        UserModuleDef,
+        RenameUserUcDef.command({ name }),
+        caller,
+        testTrace(),
+      ),
+    setTimeZone: (timeZone: string) =>
+      api.dispatch(
+        UserModuleDef,
+        SetTimeZoneUcDef.command({ timeZone }),
+        anna,
+        testTrace(),
+      ),
+    syncNick: (nick: string) =>
+      api.dispatch(
+        UserModuleDef,
+        SyncNickUcDef.command({ nick }),
+        anna,
+        testTrace(),
+      ),
+  };
+}
+
+const direct = () => start({ url: service.url, app: 'probe' });
+const copied = (copyMaxAge?: number) =>
+  start({
+    url: service.url,
+    app: 'probe',
+    copy: copyFile(),
+    ...(copyMaxAge === undefined ? {} : { copyMaxAge }),
+  });
+const names = (res: { users: readonly { name: string }[] }) =>
+  res.users.map(({ name }) => name);
+const errors = (app: ReturnType<typeof start>) =>
+  app.logs.filter(({ level }) => level === 'error').map((r) => r.message);
+
+describe('смена источника', () => {
+  it.each([
+    {
+      title: 'люди в памяти',
+      source: (): UsersSource => ({ people: [person(ANNA)] }),
+    },
+    {
+      title: 'сервис без копии',
+      source: (): UsersSource => ({ url: service.url, app: 'probe' }),
+    },
+    {
+      title: 'сервис с копией',
+      source: (): UsersSource => ({
+        url: service.url,
+        app: 'probe',
+        copy: copyFile(),
+      }),
+    },
+  ])(
+    '$title: один и тот же код, шесть операций отвечают',
+    async ({ source }) => {
+      const app = start(source());
+
+      expect(expectOk(await app.byNumber(1))).toMatchObject(ANNA);
+      const vera = expectOk(await app.register(3));
+      expectOk(await app.rename('Аня'));
+      expectOk(await app.setTimeZone('asia/oral'));
+      expectOk(await app.syncNick('anya'));
+
+      const res = expectOk(await app.byIds(vera.uuid, STRANGER, ANNA.uuid));
+      expect(res.unavailable).toEqual([]);
+      expect(res.users).toMatchObject([
+        { name: 'Вера', telegramId: 3 },
+        { name: 'Аня', timeZone: 'Asia/Oral', nick: 'anya', telegramId: 1 },
+      ]);
+    },
+  );
+});
+
+describe('список любой длины', () => {
+  const many = Array.from({ length: 248 }, (_, i) => testUuid(i + 100));
+
+  it.each([
+    { title: 'без копии', open: direct },
+    { title: 'с копией', open: copied },
+  ])('$title: 250 uuid — части по 100, ответ полный', async ({ open }) => {
+    const app = open();
+
+    const res = expectOk(await app.byIds(ANNA.uuid, ...many, BORIS.uuid));
+
+    expect(names(res)).toEqual(['Анна', 'Борис']);
+    expect(service.requests).toEqual([
+      'getUsersByIds:100',
+      'getUsersByIds:100',
+      'getUsersByIds:50',
+    ]);
+  });
+
+  it.each([
+    { title: 'без копии', open: direct },
+    { title: 'с копией', open: copied },
+  ])('$title: пустой список — пустой ответ без запроса', async ({ open }) => {
+    expect(expectOk(await open().byIds())).toEqual({
+      users: [],
+      unavailable: [],
+    });
+    expect(service.requests).toEqual([]);
+  });
+
+  const failSecond = () => {
+    service.around = async (run) =>
+      service.requests.length === 2 ? new Response('обрыв') : run();
+  };
+
+  it('вторая часть молчит — третью не спрашивают, о них отвечает копия', async () => {
+    const app = copied();
+    expectOk(await app.byNumber(2));
+    app.later(HOUR);
+    service.requests.length = 0;
+    failSecond();
+
+    const res = expectOk(await app.byIds(ANNA.uuid, ...many, BORIS.uuid));
+
+    expect(names(res)).toEqual(['Анна', 'Борис']);
+    expect(res.unavailable).toEqual(many.slice(99));
+    expect(service.requests).toHaveLength(2);
+  });
+
+  it('вторая часть молчит, копии нет — недоступен весь список', async () => {
+    failSecond();
+    expectErr(
+      await direct().byIds(ANNA.uuid, ...many, BORIS.uuid),
+      'SERVICE_UNAVAILABLE',
+    );
+  });
+});
+
+describe('копия при работающем сервисе', () => {
+  it('моложе часа — отвечает копия, без запроса', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    app.later(HOUR - 1);
+
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+    expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it('старше часа — сервис, и ответ обновляет копию', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    expectOk(await direct().rename('Аня'));
+    expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+
+    app.later(HOUR);
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Аня');
+    await service.down();
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+  });
+
+  it('свой возраст копии — из настройки', async () => {
+    const app = copied(1000);
+    expectOk(await app.byIds(ANNA.uuid));
+    app.later(1000);
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toHaveLength(2);
+  });
+
+  it('удачная правка сразу в копии', async () => {
+    const app = copied();
+    expectOk(await app.rename('Аня'));
+    await service.down();
+    expect(expectOk(await app.byNumber(1)).name).toBe('Аня');
+  });
+
+  it('ответ чтения, который обогнала правка, копию не портит', async () => {
+    const app = copied();
+    const held = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
+    service.around = async (run) => {
+      const response = await run();
+      answered.resolve();
+      await held.promise;
+      return response;
+    };
+    const reading = app.byIds(ANNA.uuid);
+    await answered.promise;
+    service.around = (run) => run();
+    expectOk(await app.rename('Аня'));
+    held.resolve();
+    await reading;
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Аня');
+  });
+});
+
+describe('сервис недоступен, копия есть', () => {
+  it('человек в копии — копия любого возраста, и после перезапуска', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+    app.later(1000 * HOUR);
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+
+    const again = copied();
+    again.later(1000 * HOUR);
+    expect(names(expectOk(await again.byIds(ANNA.uuid)))).toEqual(['Анна']);
+  });
+
+  it('кого получили по uuid, того находят по номеру; известного не регистрируют', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+    app.later(2 * HOUR);
+
+    expect(expectOk(await app.byNumber(1))).toMatchObject(ANNA);
+    expect(expectOk(await app.register(1))).toMatchObject(ANNA);
+  });
+
+  it('в копии не все — остальные в unavailable', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+
+    const res = expectOk(await app.byIds(BORIS.uuid, ANNA.uuid));
+
+    expect(names(res)).toEqual(['Анна']);
+    expect(res.unavailable).toEqual([BORIS.uuid]);
+  });
+
+  it('в копии никого из спрошенных — SERVICE_UNAVAILABLE, а не «нет такого»', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+
+    expectErr(await app.byIds(BORIS.uuid), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.byNumber(2), 'SERVICE_UNAVAILABLE');
+  });
+
+  it('правка и регистрация незнакомого — SERVICE_UNAVAILABLE, ничего не отложено', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.register(3), 'SERVICE_UNAVAILABLE');
+
+    service.requests.length = 0;
+    service.up(ANNA, BORIS);
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    expectErr(await app.byNumber(3), 'USER_TELEGRAM_NOT_FOUND');
+    expect(service.requests).toEqual([
+      'getUserByTelegramId',
+      'getUserByTelegramId',
+    ]);
+  });
+
+  it('связь оборвалась на правке — следующее чтение идёт к сервису, хотя копия свежая', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    service.around = async (run) => {
+      await run();
+      return new Response('обрыв');
+    };
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    service.around = (run) => run();
+
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+  });
+});
+
+describe('сервис потерял людей', () => {
+  const lost = async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+    service.up(BORIS);
+    app.later(2 * HOUR);
+    service.requests.length = 0;
+    return app;
+  };
+
+  it.each([
+    {
+      title: 'чтение по uuid',
+      read: async (app: ReturnType<typeof start>) =>
+        expectOk(await app.byIds(ANNA.uuid)).users[0],
+    },
+    {
+      title: 'чтение по номеру',
+      read: async (app: ReturnType<typeof start>) =>
+        expectOk(await app.byNumber(1)),
+    },
+    {
+      title: 'регистрация',
+      read: async (app: ReturnType<typeof start>) =>
+        expectOk(await app.register(1)),
+    },
+  ])(
+    '$title — копия и ошибка в журнал, заново не регистрируют',
+    async ({ read }) => {
+      const app = await lost();
+
+      expect(await read(app)).toMatchObject(ANNA);
+
+      expect(errors(app)).toEqual([expect.stringContaining('потерял данные')]);
+      expect(service.requests).not.toContain('registerByTelegram');
+    },
+  );
+
+  it('номер уже у другого uuid — верна копия, и ошибка в журнал', async () => {
+    const app = await lost();
+    expectOk(await direct().register(1, 'Анна'));
+
+    expect(expectOk(await app.byNumber(1)).uuid).toBe(ANNA.uuid);
+    expect(errors(app)).toEqual([expect.stringContaining('потерял данные')]);
+  });
+
+  it('правка — SERVICE_UNAVAILABLE и ошибка в журнал', async () => {
+    const app = await lost();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    expect(errors(app)).toEqual([expect.stringContaining('потерял данные')]);
+  });
+
+  it('кого и копия не знает, правка — USER_NOT_FOUND', async () => {
+    const stranger = new UserCaller<Identified>({ uuid: STRANGER });
+    expectErr(await copied().rename('Аня', stranger), 'USER_NOT_FOUND');
+  });
+});
+
+describe('копии нет', () => {
+  it('любой сбой — SERVICE_UNAVAILABLE, даже если человека уже спрашивали', async () => {
+    const app = direct();
+    expectOk(await app.byIds(ANNA.uuid));
+    await service.down();
+
+    expectErr(await app.byIds(ANNA.uuid), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.byNumber(1), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.register(1), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+  });
+});
+
+describe('ответ сервиса не по договору', () => {
+  const nameless = { uuid: ANNA.uuid, telegramId: 1, createdAt: 0 };
+
+  it.each([
+    {
+      title: 'список',
+      value: { users: [nameless], unavailable: [] },
+      fail: async (app: ReturnType<typeof start>) =>
+        expectErr(await app.byIds(ANNA.uuid), 'SERVER_INTERNAL'),
+    },
+    {
+      title: 'человек по номеру',
+      value: nameless,
+      fail: async (app: ReturnType<typeof start>) =>
+        expectErr(await app.byNumber(1), 'SERVER_INTERNAL'),
+    },
+    {
+      title: 'правка',
+      value: nameless,
+      fail: async (app: ReturnType<typeof start>) =>
+        expectErr(await app.rename('Аня'), 'SERVER_INTERNAL'),
+    },
+  ])(
+    '$title — поломка, а не «недоступен»; люди в копии прежние',
+    async ({ value, fail }) => {
+      const app = copied();
+      expectOk(await app.byIds(ANNA.uuid));
+      app.later(2 * HOUR);
+      service.around = async () => Response.json({ ok: true, value });
+
+      await fail(app);
+
+      const saved = await Bun.file(copyFile()).json();
+      expect(saved).toMatchObject([{ user: ANNA }]);
+      await service.down();
+      expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    },
+  );
+});
+
+describe('файл копии', () => {
+  it('битый — сбой, файл цел; починили — работает без перезапуска', async () => {
+    await Bun.write(copyFile(), '[{"user":{}}]');
+    const app = copied();
+
+    expectErr(await app.byIds(ANNA.uuid), 'SERVER_INTERNAL');
+    expect(await Bun.file(copyFile()).text()).toBe('[{"user":{}}]');
+
+    await Bun.write(copyFile(), '[]');
+    expectOk(await app.byIds(ANNA.uuid));
+  });
+
+  it('ответы разом — в файле все', async () => {
+    const app = copied();
+    const numbers = Array.from({ length: 20 }, (_, i) => i + 10);
+
+    await Promise.all(
+      numbers.map(async (n) => expectOk(await app.register(n))),
+    );
+
+    expect(await Bun.file(copyFile()).json()).toHaveLength(20);
+  });
+
+  it('не записался — ошибка в журнал, а ответ есть', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    // На месте файла — каталог: заменить его записью нельзя.
+    await rm(copyFile());
+    await mkdir(copyFile());
+
+    expect(names(expectOk(await app.byIds(BORIS.uuid)))).toEqual(['Борис']);
+
+    expect(errors(app)).toEqual(['Копия людей не записана в файл']);
+  });
+});

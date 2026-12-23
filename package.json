@@ -2,7 +2,7 @@
   "name": "open-users",
   "private": true,
   "devDependencies": {
-    "dmg-core": "git+ssh://git@github.com/recode-ak/dmg-core.git#v0.29.0",
+    "dmg-core": "git+ssh://git@github.com/recode-ak/dmg-core.git#v0.30.0",
     "@biomejs/biome": "2.5.13",
     "typescript": "^7.0.2",
     "@types/bun": "latest",
@@ -28,7 +28,7 @@
     "./connect": "./src/connect/index.ts"
   },
   "peerDependencies": {
-    "dmg-core": ">=0.29.0",
+    "dmg-core": ">=0.30.0",
     "valibot": "^1.5.0"
   }
 }
