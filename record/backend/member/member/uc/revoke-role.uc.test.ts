@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import {
   type Caller,
+  DelegateCaller,
   type Identified,
   SystemCaller,
   UserCaller,
@@ -24,6 +25,12 @@ const boss = new UserCaller({ uuid: BOSS });
 const stranger = new UserCaller({ uuid: testUuid(9) });
 const FROM = { kind: 'app', module: 'app', name: 'start' } as const;
 const system = new SystemCaller(FROM);
+const deputy = new DelegateCaller(
+  { uuid: BOSS },
+  { uuid: testUuid(9) },
+  testUuid(5),
+  false,
+);
 
 let repo: MemberRepoFake;
 beforeEach(async () => {
@@ -52,9 +59,9 @@ const roles = async () =>
   ).roles;
 const seedAdmin = async (uuid: string) => {
   const at = Date.UTC(2026, 9, 1);
-  const member = expectOk(MemberAr.create({ uuid }, at));
-  expectOk(member.grantRole('ADMIN', at));
-  await repo.save(member);
+  const record = expectOk(MemberAr.create({ uuid }, at));
+  expectOk(record.grantRole('ADMIN', at));
+  await repo.save(record);
 };
 
 describe('RevokeRoleUc', () => {
@@ -84,5 +91,9 @@ describe('RevokeRoleUc', () => {
       roles: [],
     });
     expect(await repo.findById(ANNA)).toBeUndefined();
+  });
+
+  it('заместителю администратора закрыто', async () => {
+    expectErr(await revoke(deputy), 'UNAUTHORIZED');
   });
 });

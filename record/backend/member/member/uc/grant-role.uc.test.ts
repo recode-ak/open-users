@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import {
   type Caller,
   CoreErrors,
+  DelegateCaller,
   type Identified,
   ok,
   SystemCaller,
@@ -31,12 +32,18 @@ const boss = new UserCaller({ uuid: BOSS });
 const stranger = new UserCaller({ uuid: testUuid(9) });
 const FROM = { kind: 'app', module: 'app', name: 'start' } as const;
 const system = new SystemCaller(FROM);
+const deputy = new DelegateCaller(
+  { uuid: BOSS },
+  { uuid: testUuid(9) },
+  testUuid(5),
+  false,
+);
 
 const seedAdmin = async (uuid: string) => {
   const at = Date.UTC(2026, 9, 1);
-  const member = expectOk(MemberAr.create({ uuid }, at));
-  expectOk(member.grantRole('ADMIN', at));
-  await repo.save(member);
+  const record = expectOk(MemberAr.create({ uuid }, at));
+  expectOk(record.grantRole('ADMIN', at));
+  await repo.save(record);
 };
 
 let repo: MemberRepoFake;
@@ -80,7 +87,7 @@ describe('GrantRoleUc', () => {
 
   it.each([
     ['не администратор', stranger],
-    ['система от его имени', new SystemCaller(FROM, stranger)],
+    ['система от имени постороннего', new SystemCaller(FROM, stranger)],
   ])('%s — ACCESS_DENIED, ничего не записано', async (_, caller) => {
     expectErr(await grant(caller), 'ACCESS_DENIED');
     expect(await repo.findById(ANNA)).toBeUndefined();
@@ -104,5 +111,9 @@ describe('GrantRoleUc', () => {
 
     expectErr(await grant(system), 'SERVICE_UNAVAILABLE');
     expect(await repo.findById(ANNA)).toBeUndefined();
+  });
+
+  it('заместителю администратора закрыто', async () => {
+    expectErr(await grant(deputy), 'UNAUTHORIZED');
   });
 });

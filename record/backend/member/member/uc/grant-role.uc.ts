@@ -76,11 +76,11 @@ export class GrantRoleUc extends UseCaseFromDef<
     uow: UnitOfWork,
   ) {
     const at = this.now();
-    const member = known ? ok(known) : MemberAr.create({ uuid: userId }, at);
-    if (!member.ok) return member;
-    const granted = member.value.grantRole(role, at);
+    const record = known ? ok(known) : MemberAr.create({ uuid: userId }, at);
+    if (!record.ok) return record;
+    const granted = record.value.grantRole(role, at);
     if (!granted.ok) return granted;
-    uow.register(member.value, this.resolve.memberRepo);
-    return ok(member.value.view());
+    uow.register(record.value, this.resolve.memberRepo);
+    return ok(record.value.view());
   }
 }

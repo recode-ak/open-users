@@ -13,8 +13,9 @@ export class RecordNames {
     this.camel = this.pascal.charAt(0).toLowerCase() + this.pascal.slice(1);
   }
 
+  /** Слово с цифры проверки dmg-core не сводят: `team-2` ждут как `team2`. */
   static isKebab(name: string): boolean {
-    return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name);
+    return /^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$/.test(name);
   }
 
   path(path: string): string {

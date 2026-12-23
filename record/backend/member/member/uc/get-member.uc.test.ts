@@ -33,9 +33,9 @@ it('записи нет — роли пусты, а не отказ', async () =
 it('роли из записи', async () => {
   const repo = new MemberRepoFake();
   const at = Date.UTC(2026, 9, 1);
-  const member = expectOk(MemberAr.create({ uuid: ANNA }, at));
-  expectOk(member.grantRole('ADMIN', at));
-  await repo.save(member);
+  const record = expectOk(MemberAr.create({ uuid: ANNA }, at));
+  expectOk(record.grantRole('ADMIN', at));
+  await repo.save(record);
   const res = await uc(repo).handle({ userId: ANNA }, system, testTrace());
 
   expect(expectOk(res).roles).toEqual(['ADMIN']);

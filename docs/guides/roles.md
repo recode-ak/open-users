@@ -10,7 +10,9 @@
 
 ## Завести
 
-1. `.dmg/config.json`: `"providers": ["open-users"]`. Пакет — и в `package.json` корня: в монорепо его ищут оттуда.
+Сначала подключи людей ([connect.md](./connect.md)): без `users(…)` в сборке приложение с заготовкой не запустится.
+
+1. `.dmg/config.json`: `"providers": ["open-users"]`. Пакет — и в `package.json` корня, затем `bun install`: в монорепо его ищут оттуда.
 2. Модуль и запись в нём; имя `member` можно взять своё:
 
 ```bash
@@ -20,11 +22,13 @@ bun install && bun run format && bun run docs:gen
 ```
 
 3. Впиши свои роли в `MemberRole` (`member.state.ts`), название и описание — в `member.module.ts`. Свои поля — туда же, в `MemberState`.
-4. Дай роли пользователю — `subject` в `app.ts`:
+4. Дай роли пользователю — в `app.ts` сборки. `SystemCaller` — из `dmg-core`, `GetMemberUcDef` — из `contract` модуля, рядом с `MemberModuleDef`:
 
 ```ts
+// Над классом App:
 const system = new SystemCaller<AppUser>({ kind: 'app', module: 'app', name: 'roles' });
 
+// Поле subject у new Visitors<AppUser>({ … }):
 subject: async ({ uuid }, trace) => {
   const res = await this.api.dispatch(
     MemberModuleDef,
@@ -39,19 +43,42 @@ subject: async ({ uuid }, trace) => {
 },
 ```
 
-5. Первую роль выдаёт система — раннер при запуске, например по uuid из своей переменной; повтор ничего не меняет:
+5. Первую роль выдаёт система — разовым скриптом, `scripts/grant-admin.ts`. Не при каждом запуске: так снятая роль возвращалась бы. Пути — для профиля `single`; в монорепо — `runners/assembly/src/app`, `runners/cli/src/runner-env` и `@<приложение>/domain/member/contract`:
 
 ```ts
-await app.api.dispatch(
+/** Выдать первого администратора: APP_DATA_DIR=data bun scripts/grant-admin.ts <uuid> */
+import { SystemCaller } from 'dmg-core';
+import { Trace } from 'dmg-core/app';
+import {
+  GrantRoleUcDef,
   MemberModuleDef,
-  GrantRoleUcDef.command({ userId, role: 'ADMIN' }),
-  system,
-  trace,
+} from '../src/platform/domain/member/contract';
+import { App } from '../src/runners/assembly/app';
+import { RunnerEnv } from '../src/runners/cli/runner-env';
+
+const app = new App(new RunnerEnv(process.env).toAppEnv());
+const res = await app.api.dispatch(
+  MemberModuleDef,
+  GrantRoleUcDef.command({ userId: process.argv[2] ?? '', role: 'ADMIN' }),
+  new SystemCaller({ kind: 'app', module: 'app', name: 'grant-admin' }),
+  Trace.fromRequest({ requestId: crypto.randomUUID() }),
 );
+console.log(res.ok ? `Роли: ${res.value.roles.join(', ')}` : res.error.code);
+process.exitCode = res.ok ? 0 : 1;
 ```
+
+   Приложение на это время останови: двое на одном файле ролей теряют записи.
 
 ## Как работают
 
-- Дальше роли выдаёт и снимает тот, у кого `ADMIN`; правило — `MemberPolicy`, правь под себя. Оно смотрит на запись зовущего, поэтому снятая роль перестаёт действовать сразу.
-- Нет такого человека у общих людей — `USER_NOT_FOUND`; сервис молчит — `SERVICE_UNAVAILABLE`, роль не выдана. Снять роль можно и при его сбое.
-- Снять последнего `ADMIN` ничто не мешает: вернуть роль сможет только система.
+- Дальше роли выдаёт и снимает тот, у кого `ADMIN`; правило — `MemberPolicy`, правь под себя. Оно смотрит на запись зовущего, поэтому снятая роль перестаёт действовать со следующего вызова.
+- Заместителю (делегирование) выдача и снятие закрыты: роль пережила бы отзыв доверия.
+- Снять последнего `ADMIN` ничто не мешает: вернуть роль сможет только скрипт.
+- **Убираешь роль из `MemberRole` — сначала сними её у людей.** Запись с неизвестной ролью не прочтётся, а с ней и весь файл: войти не сможет никто.
+
+| Ответ | Что значит |
+|---|---|
+| `USER_NOT_FOUND` на выдаче | у общих людей такого нет: проверь uuid |
+| `SERVICE_UNAVAILABLE` на выдаче | общие люди молчат, роль не выдана — повторить позже. Снять роль можно и при их сбое |
+| `VERSION_CONFLICT` | роли этого человека меняют одновременно — повторить |
+| пустые роли на снятии | роли нет либо uuid не тот: записи с ним нет |

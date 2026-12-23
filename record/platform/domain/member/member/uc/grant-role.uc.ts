@@ -8,6 +8,7 @@ import { MemberRole, MemberState } from '../member.state';
 /**
  * Система без человека — тоже: первую роль выдать больше некому. Есть ли такой
  * человек, спрашиваем у общих людей: опечатка в uuid завела бы запись никого.
+ * Заместителю закрыто: роль осталась бы и после отзыва доверия.
  */
 export const GrantRoleUcDef = UseCaseDef.define({
   name: 'grantRole',
@@ -17,6 +18,7 @@ export const GrantRoleUcDef = UseCaseDef.define({
   type: 'command',
   aggregate: MemberArDef,
   callers: ['user', 'system'],
+  personal: true,
   policy: MemberPolicy.rules.canManageRoles,
   calls: [GetUsersByIdsUcDef],
   input: v.object({ userId: MemberState.entries.uuid, role: MemberRole }),

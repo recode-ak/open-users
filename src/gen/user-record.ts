@@ -63,6 +63,7 @@ class UserRecord {
         ...this.appEdits(),
       ],
       notes: [
+        'Есть в модуле другой агрегат — его репозиторий впиши в тесты заготовки (deps).',
         'Затем bun run format — порядок импортов и переносы зависят от имён.',
         `Роли впиши в ${this.names.code('MemberRole')}, дай их subject и выдай первую: node_modules/open-users/docs/guides/roles.md`,
       ],
@@ -213,7 +214,13 @@ export const userRecord: GenProviderKind = {
       throw new GenError('нужно одно имя модуля: gen user-record member');
     }
     if (!RecordNames.isKebab(module)) {
-      throw new GenError(`имя модуля — в kebab-case: ${module}`);
+      throw new GenError(
+        `имя модуля — в kebab-case, каждое слово с буквы: ${module}`,
+      );
+    }
+    // `<модуль>/state` — запретный путь для линтера приложения (DOM-01).
+    if (module === 'state') {
+      throw new GenError('имя state занято правилами слоёв: дай другое');
     }
     if (module === 'user') {
       throw new GenError('user — модуль общих людей: своей записи дай другое');
