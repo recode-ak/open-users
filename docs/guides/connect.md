@@ -10,7 +10,7 @@
 2. Пакет — по тегу, в `dependencies` каждого пакета, который его импортирует: домена, сборки и раннера, если источник собирает он (профиль `single` — одна строка):
 
 ```json
-"open-users": "git+ssh://git@github.com/recode-ak/open-users.git#v0.2.0"
+"open-users": "git+ssh://git@github.com/recode-ak/open-users.git#v0.3.0"
 ```
 
 3. `biome.json`, правило ARC-02: строка `"!open-users"` — в списки импортов **обеих** секций домена. Без неё линтер запретит импорт. Вход `open-users/connect` домену закрыт: он для сборки.
