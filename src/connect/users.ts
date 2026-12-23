@@ -78,7 +78,7 @@ function live<U extends Identified>(source: ServiceSource, deps: ModuleDeps) {
   const connection = new UsersConnection<U>(
     service,
     copy === undefined ? undefined : new UsersCopy(copy, copyMaxAge, deps.app),
-    logger,
+    deps.app,
   );
   return remoteModule<typeof ExternalUserModuleDef, U>(
     ExternalUserModuleDef,

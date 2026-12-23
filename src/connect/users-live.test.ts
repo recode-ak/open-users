@@ -502,6 +502,249 @@ describe('сервис недоступен, копия есть', () => {
   });
 });
 
+describe('пауза после сбоя: сервис завис', () => {
+  /** Приложение, у которого в копии устаревшие Анна и Борис. */
+  const stale = async (...known: string[]) => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid, ...known));
+    let now = 2 * HOUR;
+    app.later(now);
+    service.requests.length = 0;
+    const pass = (ms: number) => {
+      now += ms;
+      app.later(now);
+    };
+    /** Каждый ответ сервиса — обрыв после ожидания `ms`. */
+    const hang = (ms = 3000) => {
+      service.around = async () => {
+        pass(ms);
+        return new Response('обрыв');
+      };
+    };
+    const revive = () => {
+      service.around = (run) => run();
+    };
+    return { app, pass, hang, revive };
+  };
+
+  it('ждёт одно чтение, следующие 10 секунд отвечает копия; потом — снова сервис', async () => {
+    const { app, pass, hang, revive } = await stale();
+    hang();
+    for (const _ of [1, 2, 3]) {
+      expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+      expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    }
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+
+    revive();
+    expectOk(await direct().rename('Аня'));
+    service.requests.length = 0;
+    pass(9999);
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+    pass(1);
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it('незнакомый — сразу «недоступен»; список — кто в копии, остальные в unavailable', async () => {
+    const { app, hang } = await stale();
+    hang();
+    expectOk(await app.byIds(ANNA.uuid));
+
+    expectErr(await app.byNumber(2), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.byIds(BORIS.uuid), 'SERVICE_UNAVAILABLE');
+    const res = expectOk(await app.byIds(ANNA.uuid, BORIS.uuid));
+    expect([names(res), res.unavailable]).toEqual([['Анна'], [BORIS.uuid]]);
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it('сверка ника — сразу «недоступен», и копия остаётся свежей', async () => {
+    const { app, hang, revive } = await stale();
+    expectOk(await app.byIds(ANNA.uuid));
+    hang();
+    expectErr(await app.byIds(BORIS.uuid), 'SERVICE_UNAVAILABLE');
+    service.requests.length = 0;
+
+    expectErr(await app.syncNick('anna'), 'SERVICE_UNAVAILABLE');
+    revive();
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toEqual([]);
+  });
+
+  it.each([
+    [
+      'правка',
+      (app: ReturnType<typeof start>) => app.setTimeZone('Asia/Almaty'),
+    ],
+    ['регистрация', (app: ReturnType<typeof start>) => app.register(3)],
+  ])('%s идёт к сервису, и удача снимает паузу', async (_, act) => {
+    const { app, hang, revive } = await stale(BORIS.uuid);
+    hang();
+    expectOk(await app.byIds(BORIS.uuid));
+    revive();
+    expectOk(await act(app));
+    service.requests.length = 0;
+
+    expectOk(await app.byIds(BORIS.uuid));
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it.each([
+    ['правка', (app: ReturnType<typeof start>) => app.rename('Аня')],
+    ['регистрация', (app: ReturnType<typeof start>) => app.register(3)],
+  ])('%s зависла — пауза и для чтений', async (_, act) => {
+    const { app, hang } = await stale(BORIS.uuid);
+    hang();
+    expectErr(await act(app), 'SERVICE_UNAVAILABLE');
+    service.requests.length = 0;
+
+    expect(names(expectOk(await app.byIds(BORIS.uuid)))).toEqual(['Борис']);
+    expect(service.requests).toEqual([]);
+  });
+
+  it('правка без ответа могла исполниться: минуту этого человека спрашивают и в паузу', async () => {
+    const { app, hang, revive } = await stale(BORIS.uuid);
+    hang();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    revive();
+    expectOk(await direct().rename('Аня'));
+    service.requests.length = 0;
+
+    const res = expectOk(await app.byIds(BORIS.uuid, ANNA.uuid));
+    expect(names(res)).toEqual(['Борис', 'Аня']);
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it('после минуты зависшей правки её человек ждёт, как все', async () => {
+    const { app, pass, hang } = await stale();
+    hang();
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    pass(60_000);
+    expectOk(await app.byNumber(1));
+    service.requests.length = 0;
+
+    expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
+    expect(service.requests).toEqual([]);
+  });
+
+  it('ник завис — его человек в паузу отвечает из копии', async () => {
+    const { app, hang } = await stale();
+    hang();
+    expectErr(await app.syncNick('anna'), 'SERVICE_UNAVAILABLE');
+    service.requests.length = 0;
+
+    expectOk(await app.byNumber(1));
+    expect(service.requests).toEqual([]);
+  });
+
+  it('быстрый отказ паузы не ставит', async () => {
+    const { app, hang } = await stale();
+    hang(999);
+    expectOk(await app.byIds(ANNA.uuid));
+    expectOk(await app.byIds(ANNA.uuid));
+
+    expect(service.requests).toHaveLength(2);
+  });
+
+  it('медленный отказ договора и ответ не по схеме паузы не ставят', async () => {
+    const { app, pass } = await stale();
+    service.around = async (run) => {
+      pass(3000);
+      return run();
+    };
+    expectErr(await app.byNumber(9), 'USER_TELEGRAM_NOT_FOUND');
+    service.around = async () => {
+      pass(3000);
+      return Response.json({ ok: true, value: { users: 'нет' } });
+    };
+    expectErr(await app.byIds(ANNA.uuid), 'SERVER_INTERNAL');
+    expectErr(await app.byIds(ANNA.uuid), 'SERVER_INTERNAL');
+    expect(service.requests).toHaveLength(3);
+  });
+
+  it('срок вышел — проверяет одно чтение, остальные тем временем из копии', async () => {
+    const { app, pass, hang } = await stale();
+    hang();
+    expectOk(await app.byIds(ANNA.uuid));
+    pass(10_000);
+    service.requests.length = 0;
+    const arrived = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    service.around = async (run) => {
+      arrived.resolve();
+      await answer.promise;
+      return run();
+    };
+    const probe = app.byIds(ANNA.uuid);
+    await arrived.promise;
+
+    expectOk(await app.byIds(ANNA.uuid));
+    expectOk(await app.byNumber(1));
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+    answer.resolve();
+    expectOk(await probe);
+  });
+
+  it('проверка ответила «нет такого» — сервис жив, паузы нет', async () => {
+    const { app, pass, hang, revive } = await stale();
+    hang();
+    expectOk(await app.byIds(ANNA.uuid));
+    pass(10_000);
+    revive();
+    expectErr(await app.byNumber(9), 'USER_TELEGRAM_NOT_FOUND');
+    service.requests.length = 0;
+
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toHaveLength(1);
+  });
+
+  it('запрос, начатый до удачного ответа, паузы не ставит', async () => {
+    const { app, pass } = await stale(BORIS.uuid);
+    const arrived = Promise.withResolvers<void>();
+    const drop = Promise.withResolvers<void>();
+    service.around = async () => {
+      arrived.resolve();
+      await drop.promise;
+      return new Response('обрыв');
+    };
+    const old = app.byIds(ANNA.uuid);
+    await arrived.promise;
+    service.around = (run) => run();
+    pass(3000);
+    expectErr(await app.byNumber(9), 'USER_TELEGRAM_NOT_FOUND');
+    drop.resolve();
+    expectOk(await old);
+    service.requests.length = 0;
+
+    expectOk(await app.byIds(BORIS.uuid));
+    expect(service.requests).toHaveLength(1);
+  });
+
+  it('часы перевели назад — паузу это не продлевает', async () => {
+    const { app, pass, hang } = await stale();
+    hang();
+    expectOk(await app.byIds(ANNA.uuid));
+    pass(-HOUR / 2);
+    service.requests.length = 0;
+
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toHaveLength(1);
+  });
+
+  it('без копии паузы нет: спрашивают каждый раз', async () => {
+    const app = direct();
+    let now = 0;
+    service.around = async () => {
+      now += 3000;
+      app.later(now);
+      return new Response('обрыв');
+    };
+    expectErr(await app.byIds(ANNA.uuid), 'SERVICE_UNAVAILABLE');
+    expectErr(await app.byIds(ANNA.uuid), 'SERVICE_UNAVAILABLE');
+    expect(service.requests).toHaveLength(2);
+  });
+});
+
 describe('сервис потерял людей', () => {
   const lost = async () => {
     const app = copied();
