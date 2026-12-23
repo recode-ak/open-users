@@ -6,3 +6,9 @@ export {
   type UsersSource,
   users,
 } from './users';
+export {
+  type TelegramSender,
+  type Visitor,
+  Visitors,
+  type VisitorsSpec,
+} from './visitors';

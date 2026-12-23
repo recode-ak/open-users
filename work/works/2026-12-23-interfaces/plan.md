@@ -57,7 +57,7 @@ users(source): ModuleFactory
 new Visitors({ api, logger, subject: (user, trace) => …своё… })
 visitors.byId(uuid | undefined, trace)
 visitors.byTelegram({ telegramId, name?, nick? }, trace, { register })
-// ответ обоих — { caller, user? } (человек или гость) либо SERVICE_UNAVAILABLE
+// ответ обоих — { caller, user? } (человек или гость) либо SERVICE_UNAVAILABLE; поломка — исключение
 ```
 
 **Решения устройства:**

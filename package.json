@@ -30,5 +30,18 @@
   "peerDependencies": {
     "dmg-core": ">=0.30.0",
     "valibot": "^1.5.0"
-  }
+  },
+  "files": [
+    "src/index.ts",
+    "src/connect",
+    "src/platform/domain/user",
+    "src/backend/user",
+    "!src/**/*.test.ts",
+    "!src/**/*.fixture.ts",
+    "!src/**/*.fake.ts",
+    "!src/platform/domain/user/testing.ts",
+    "docs/contract.md",
+    "docs/guides/connect.md",
+    "CHANGELOG.md"
+  ]
 }
