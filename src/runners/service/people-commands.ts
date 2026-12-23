@@ -10,7 +10,7 @@ export const USAGE = [
   'Использование: APP_DATA_DIR=<каталог> bun src/runners/service/main.ts <команда>',
   '  start — запустить сервис; нужен APP_PORT',
   '  import <файл людей> [--skip <uuid>]… [--write] — принять людей; без --write — предпросмотр',
-  '  compare <копия или файл людей>… — чем сервис с ними расходится; код 2 — расхождения или отказ',
+  '  compare <копия или файл людей>… [--skip <uuid>]… — чем сервис с ними расходится; код 2 — расхождения или отказ',
 ].join('\n');
 
 /**
@@ -34,9 +34,8 @@ export class PeopleCommands {
       if (command === 'import' && args?.files.length === 1) {
         return await this.import(args.files[0] ?? '', args.skip, args.write);
       }
-      const plain = args && !args.write && args.skip.length === 0;
-      if (command === 'compare' && plain && args.files.length > 0) {
-        return await this.compare(args.files);
+      if (command === 'compare' && args?.files.length && !args.write) {
+        return await this.compare(args.files, args.skip);
       }
     } catch (error) {
       this.out(error instanceof Error ? error.message : String(error));
@@ -107,10 +106,13 @@ export class PeopleCommands {
     }
   }
 
-  private async compare(files: readonly string[]): Promise<number> {
+  private async compare(
+    files: readonly string[],
+    skip: readonly string[],
+  ): Promise<number> {
     let same = true;
     for (const file of files) {
-      const found = await this.files.compare(file);
+      const found = await this.files.compare(file, skip);
       const kind = found.source === 'copy' ? 'копия приложения' : 'файл людей';
       this.out(`${file}: ${kind}, ${found.people}`);
       if (!this.differences(found)) same = false;

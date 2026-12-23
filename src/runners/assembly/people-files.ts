@@ -41,10 +41,14 @@ export class PeopleFiles {
     }
   }
 
-  async compare(file: string): Promise<PeopleComparison> {
+  async compare(
+    file: string,
+    skip: readonly string[],
+  ): Promise<PeopleComparison> {
     return comparePeople(
       await readJson(peoplePath(this.dataDir)),
       await readJson(file),
+      skip,
     );
   }
 }

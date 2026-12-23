@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { stored, T0, T1 } from '../../../platform/domain/user/testing';
 import { comparePeople } from './people-compare';
 
@@ -114,4 +114,56 @@ it('битая запись названа местом, остальные св
     onlyInService: [id(3)],
     missing: [],
   });
+});
+
+describe('пропущенные при приёме', () => {
+  it('в сверку не идут: ни целые, ни битые, ни пара с тем же номером', () => {
+    const { telegramId: _, ...noNumber } = person(2);
+    const twin = person(3, { telegramId: person(1).telegramId });
+    const found = comparePeople(
+      [person(1)],
+      [person(1), noNumber, twin],
+      [id(2), id(3)],
+    );
+
+    expect(found).toMatchObject({
+      people: 1,
+      broken: [],
+      clashes: [],
+      missing: [],
+      onlyInService: [],
+    });
+  });
+
+  it('пропущенный оказался в сервисе — виден', () => {
+    const both = [person(1), person(2)];
+
+    expect(comparePeople(both, both, [id(2)]).onlyInService).toEqual([id(2)]);
+  });
+
+  it('в файле его нет — исключение: опечатка скрыла бы расхождение', () => {
+    expect(() => comparePeople([person(1)], [person(1)], [id(9)])).toThrow(
+      `пропустить некого, в файле нет ${id(9)}`,
+    );
+  });
+});
+
+it('битая строка копии: uuid назван, и видно, есть ли человек в сервисе', () => {
+  const broken = (n: number) => ({ user: { uuid: id(n) }, at: 1 });
+  const { telegramId, name, createdAt } = person(1);
+  const copy = { user: { uuid: id(1), telegramId, name, createdAt }, at: 1 };
+
+  expect(
+    comparePeople([person(1), person(2)], [copy, broken(2), broken(4)]),
+  ).toMatchObject({
+    source: 'copy',
+    broken: [`запись 2 (${id(2)})`, `запись 3 (${id(4)}), нет в сервисе`],
+    onlyInService: [],
+  });
+});
+
+it('в сервисе повтор — исключение: он с ним не запустится', () => {
+  expect(() => comparePeople([person(1), person(1)], [person(1)])).toThrow(
+    'повторы',
+  );
 });

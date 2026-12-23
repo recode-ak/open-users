@@ -164,7 +164,9 @@ describe('compare', () => {
     ]);
 
     expect(await run('compare', source)).toBe(EXIT_REJECTED);
-    expect(out.slice(1)).toEqual([`Не разобрать: запись 2 (${id(9)})`]);
+    expect(out.slice(1)).toEqual([
+      `Не разобрать: запись 2 (${id(9)}), нет в сервисе`,
+    ]);
   });
 
   it('приведённые имена названы, но это не расхождение', async () => {

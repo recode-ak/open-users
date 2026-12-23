@@ -3,3 +3,7 @@ data/
 .dmg/graph.json
 db-backups/
 .tools/
+# Отложенные при откате и восстановлении: внутри люди.
+data.*/
+db-backups.*/
+*.lost.json

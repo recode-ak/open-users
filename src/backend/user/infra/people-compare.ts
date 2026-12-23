@@ -1,12 +1,16 @@
 import * as v from 'valibot';
 import { UserArDef, UserView } from '../../../platform/domain/user';
 import { withIntakeName } from './intake-name';
+import { UserRows } from './user.json-repo';
 
 const Person = UserArDef.state;
-const People = v.array(Person);
 /** Строка копии приложения: `UsersCopy` из `src/connect`. */
 const CopyRow = v.object({ user: UserView, at: v.number() });
 const WithUuid = v.object({ uuid: UserView.entries.uuid });
+/** uuid битой записи: у строки копии он внутри `user`. */
+const uuidOf = (raw: unknown): string | undefined =>
+  parseAs(WithUuid, raw)?.uuid ??
+  parseAs(v.object({ user: WithUuid }), raw)?.user.uuid;
 
 const FIELDS = Object.keys(UserView.entries).filter(
   (field) => field !== 'uuid',
@@ -49,10 +53,15 @@ type Seen = {
 export function comparePeople(
   serviceRows: unknown,
   file: unknown,
+  /** Кого не принимали: их в сверке нет. */
+  skip: readonly string[] = [],
 ): PeopleComparison {
-  const service = parseAs(People, serviceRows);
-  if (service === undefined) throw new Error('файл людей сервиса не читается');
-  const { source, seen, broken } = readSeen(file);
+  // С проверкой повторов: на них сервис не запустится.
+  const service = parseAs(UserRows, serviceRows);
+  if (service === undefined) {
+    throw new Error('файл людей сервиса не читается или в нём повторы');
+  }
+  const { source, seen, broken } = without(readSeen(file), skip);
   const byUuid = new Map(service.map((row) => [row.uuid, row]));
   const byNumber = new Map(service.map((row) => [row.telegramId, row]));
   const missing: string[] = [];
@@ -86,7 +95,10 @@ export function comparePeople(
   return {
     source,
     people: seen.length,
-    broken: broken.map(({ place }) => place),
+    broken: broken.map(({ place, uuid }) => {
+      const where = uuid && !byUuid.has(uuid) ? ', нет в сервисе' : '';
+      return `${place}${where}`;
+    }),
     missing,
     onlyInService: service
       .map(({ uuid }) => uuid)
@@ -94,6 +106,24 @@ export function comparePeople(
     differs,
     renamed,
     clashes,
+  };
+}
+
+function without(file: SeenFile, skip: readonly string[]): SeenFile {
+  const known = new Set([
+    ...file.seen.map(({ user }) => user.uuid),
+    ...file.broken.map(({ uuid }) => uuid),
+  ]);
+  const absent = skip.filter((uuid) => !known.has(uuid));
+  if (absent.length > 0) {
+    throw new Error(`пропустить некого, в файле нет ${absent.join(', ')}`);
+  }
+  return {
+    source: file.source,
+    seen: file.seen.filter(({ user }) => !skip.includes(user.uuid)),
+    broken: file.broken.filter(
+      ({ uuid }) => uuid === undefined || !skip.includes(uuid),
+    ),
   };
 }
 
@@ -139,7 +169,7 @@ function readRows<S extends v.GenericSchema>(
       seen.push(toSeen(row));
       continue;
     }
-    const uuid = parseAs(WithUuid, raw)?.uuid;
+    const uuid = uuidOf(raw);
     broken.push({ place: `запись ${index + 1} (${uuid ?? '—'})`, uuid });
   }
   return { seen, broken };
