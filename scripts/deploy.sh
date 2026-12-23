@@ -9,20 +9,21 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export PATH="${HOME}/.bun/bin:${PATH}"
-COMMIT="${1:?укажи коммит main}"
 
-PEOPLE=0
-if [ -e data/user.user.json ]; then
-  bash scripts/backup.sh pre-deploy --force
-  PEOPLE=1
+if [ "${1:-}" != --install ]; then
+  COMMIT="${1:?укажи коммит main}"
+  if [ -e data/user.user.json ]; then
+    bash scripts/backup.sh pre-deploy --force
+  fi
+  git fetch origin main
+  git merge-base --is-ancestor "$COMMIT" origin/main || {
+    echo "❌ коммит не из main: $COMMIT" >&2
+    exit 1
+  }
+  git checkout --detach "$COMMIT"
+  # Дальше — шаги новой версии, а не той, с которой начали.
+  exec bash scripts/deploy.sh --install
 fi
-
-git fetch origin main
-git merge-base --is-ancestor "$COMMIT" origin/main || {
-  echo "❌ коммит не из main: $COMMIT" >&2
-  exit 1
-}
-git checkout --detach "$COMMIT"
 
 # Свой Bun в каталоге сервиса, версия — .bun-version: общий Bun сервера старше,
 # не читает bun.lock и не ставит dmg-core (ищет его в npm). Соседей не трогает.
@@ -36,7 +37,7 @@ fi
 # Без --production: dmg-core стоит в devDependencies.
 "$BUN" install --frozen-lockfile
 
-if [ "$PEOPLE" = 0 ]; then
+if [ ! -e data/user.user.json ]; then
   echo "Код на месте, людей нет: сначала приём (docs/guides/deploy.md), затем pm2 startOrRestart pm2.config.cjs"
   exit 0
 fi
