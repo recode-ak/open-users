@@ -10,6 +10,7 @@ export const RenameUserUcDef = UseCaseDef.define({
   label: 'Сменить имя',
   description:
     'Человек задаёт своё имя: оно очищается и проверяется, источник становится given. То же имя, уже заданное человеком, ничего не меняет. Система без человека — UNAUTHORIZED.',
+  visible: true,
   type: 'command',
   aggregate: UserArDef,
   callers: ['user', 'system'],
