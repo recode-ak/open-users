@@ -6,7 +6,8 @@ module.exports = {
   apps: [
     {
       name: 'open-users',
-      script: `${process.env.HOME}/.bun/bin/bun`,
+      // Свой Bun: ставит scripts/deploy.sh, версия — .bun-version.
+      script: `${__dirname}/.tools/node_modules/.bin/bun`,
       args: 'src/runners/service/main.ts start',
       interpreter: 'none',
       cwd: __dirname,

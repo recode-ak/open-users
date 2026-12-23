@@ -24,11 +24,17 @@ git merge-base --is-ancestor "$COMMIT" origin/main || {
 }
 git checkout --detach "$COMMIT"
 
-# Bun сервера старше разработческого и не читает его bun.lock. Без --production:
-# dmg-core стоит в devDependencies.
-rm -f bun.lock
-trap 'git checkout -q -- bun.lock' EXIT
-bun install --no-save
+# Свой Bun в каталоге сервиса, версия — .bun-version: общий Bun сервера старше,
+# не читает bun.lock и не ставит dmg-core (ищет его в npm). Соседей не трогает.
+VERSION="$(cat .bun-version)"
+BUN="$PWD/.tools/node_modules/.bin/bun"
+if [ "$("$BUN" --version 2>/dev/null)" != "$VERSION" ]; then
+  mkdir -p .tools
+  echo '{"private":true}' > .tools/package.json
+  (cd .tools && bun add "bun@${VERSION}")
+fi
+# Без --production: dmg-core стоит в devDependencies.
+"$BUN" install --frozen-lockfile
 
 if [ "$PEOPLE" = 0 ]; then
   echo "Код на месте, людей нет: сначала приём (docs/guides/deploy.md), затем pm2 startOrRestart pm2.config.cjs"
