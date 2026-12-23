@@ -65,7 +65,8 @@ if [ "${NOW:-0}" = 0 ]; then
   exit 1
 fi
 # По имени каталога, то есть по времени снимка.
-LAST="$(find db-backups -mindepth 3 -maxdepth 3 -path "*/$SOURCE" 2>/dev/null | sort | tail -1)"
+mkdir -p db-backups
+LAST="$(find db-backups -mindepth 3 -maxdepth 3 -path "*/$SOURCE" | sort | tail -1)"
 BEFORE="$([ -z "$LAST" ] || people "$LAST" || true)"
 if [ "$FEWER" = 0 ] && [ "$NOW" -lt "${BEFORE:-0}" ]; then
   echo "❌ людей стало меньше: $NOW, в снимке ${LAST%%/data/*} — $BEFORE. docs/guides/deploy.md, «Людей не стало»" >&2
