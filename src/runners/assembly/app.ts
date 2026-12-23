@@ -21,6 +21,7 @@ import { UserModuleDef } from '../../platform/domain/user/contract';
 import type { AppUser } from '../../platform/kernel/app-user';
 import type { AppEnv, AppPorts, CallerResolver } from './app.types';
 import { AppCallerResolver } from './app-caller-resolver';
+import { peoplePath } from './people-files';
 // gen:imports
 
 /**
@@ -37,7 +38,7 @@ export class App {
 
   constructor(env: AppEnv, ports: AppPorts = {}) {
     const context = App.context(env, ports);
-    const file = new JsonFile(join(env.dataDir, 'user.user.json'));
+    const file = new JsonFile(peoplePath(env.dataDir));
     this.livePeople =
       env.mode === 'production' ? new LivePeopleFile(file) : undefined;
     const people = this.livePeople ?? file;

@@ -1,0 +1,164 @@
+import { existsSync } from 'node:fs';
+import { rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { err, ok, type Result } from 'dmg-core';
+import { JsonFile } from 'dmg-core/app';
+import * as v from 'valibot';
+import { UserArDef, UserName } from '../../../platform/domain/user';
+import { UserRows } from './user.json-repo';
+
+type Row = v.InferOutput<typeof UserRows>[number];
+
+/** Что принимается. Имён и номеров нет: вывод остаётся в истории терминала. */
+export type IntakeSummary = {
+  readonly people: number;
+  readonly withNick: number;
+  readonly withTimeZone: number;
+  /** Имя подставлено: бот попросит назваться. */
+  readonly nameless: number;
+  /** Имя не по нынешнему правилу: принимается как есть. */
+  readonly oddNames: number;
+  readonly firstDay: number;
+  readonly lastDay: number;
+  /** Чужое поле → у скольких людей отброшено. */
+  readonly dropped: Readonly<Record<string, number>>;
+  readonly skipped: readonly string[];
+};
+
+const RecordOf = v.record(v.string(), v.unknown());
+const Known = v.object({ uuid: v.pipe(v.string(), v.uuid()) });
+
+/** uuid записи, если он читается: по нему её найдут в файле. */
+const uuidOf = (raw: unknown): string | undefined => {
+  const known = v.safeParse(Known, raw);
+  return known.success ? known.output.uuid : undefined;
+};
+
+/** Группы людей с одним значением `key`, где их больше одного. */
+const sharing = (rows: readonly Row[], key: 'uuid' | 'telegramId') =>
+  [...Map.groupBy(rows, (row) => row[key]).values()].filter(
+    (group) => group.length > 1,
+  );
+
+/**
+ * Приём людей другого приложения — один раз, в пустой сервис. Источник только
+ * читается; uuid, день регистрации и источник имени сохраняются.
+ */
+export class PeopleIntake {
+  private constructor(
+    private readonly rows: readonly Row[],
+    readonly summary: IntakeSummary,
+  ) {}
+
+  /** Разбор источника; отказ — все причины сразу, местом и uuid. */
+  static of(
+    raw: unknown,
+    skip: readonly string[] = [],
+  ): Result<PeopleIntake, readonly string[]> {
+    const records = Array.isArray(raw) ? raw : [];
+    const uuids = new Set(records.map(uuidOf));
+    const unknown = skip.filter((uuid) => !uuids.has(uuid));
+    if (unknown.length > 0) {
+      return err([`пропустить некого, такого uuid нет: ${unknown.join(', ')}`]);
+    }
+    const rows: Row[] = [];
+    const dropped: Record<string, number> = {};
+    const problems: string[] = [];
+    for (const [index, record] of records.entries()) {
+      const uuid = uuidOf(record);
+      if (uuid !== undefined && skip.includes(uuid)) continue;
+      const place = `запись ${index + 1}${uuid ? ` (${uuid})` : ''}`;
+      if (!v.is(RecordOf, record) || Array.isArray(record)) {
+        problems.push(`${place}: не запись о человеке`);
+        continue;
+      }
+      const parsed = v.safeParse(UserArDef.state, record);
+      if (!parsed.success) {
+        // Только места: в замечаниях схемы — значения.
+        const places = parsed.issues.map((issue) => v.getDotPath(issue) ?? '—');
+        problems.push(`${place}: ${[...new Set(places)].join(', ')}`);
+        continue;
+      }
+      rows.push(parsed.output);
+      for (const field of Object.keys(record)) {
+        if (field in UserArDef.state.entries) continue;
+        dropped[field] = (dropped[field] ?? 0) + 1;
+      }
+    }
+    for (const group of sharing(rows, 'uuid')) {
+      problems.push(`один uuid у нескольких записей: ${group[0]?.uuid}`);
+    }
+    for (const group of sharing(rows, 'telegramId')) {
+      const people = group.map(({ uuid }) => uuid).join(', ');
+      problems.push(`один номер Telegram: ${people}`);
+    }
+    if (problems.length > 0) return err(problems);
+    if (rows.length === 0) return err(['в файле нет списка людей']);
+    return ok(
+      new PeopleIntake(rows, PeopleIntake.sum(rows, dropped, [...skip])),
+    );
+  }
+
+  /**
+   * Записывает людей в файл сервиса. Там уже есть люди, файл не читается или
+   * сервис на этом каталоге работал — исключение. Файлом людей запись
+   * становится после сверки прочитанного. Каталог должен быть занят
+   * вызывающим (`DataDirLock`).
+   */
+  async save(path: string): Promise<void> {
+    await PeopleIntake.refuseUsed(path);
+    const draft = new JsonFile(`${path}.import`);
+    try {
+      await draft.write(this.rows);
+      const written = v.safeParse(UserRows, await draft.read());
+      if (!written.success || !Bun.deepEquals(written.output, this.rows)) {
+        throw new Error('записанное не сошлось с источником: людей не принял');
+      }
+      await rename(draft.path, path);
+    } catch (error) {
+      await rm(draft.path, { force: true });
+      throw error;
+    }
+  }
+
+  private static async refuseUsed(path: string): Promise<void> {
+    if (existsSync(join(dirname(path), 'oplog'))) {
+      throw new Error(
+        'сервис на этом каталоге уже работал: потерянных людей поднимают из снимка',
+      );
+    }
+    let rows: unknown;
+    try {
+      rows = await new JsonFile(path).read();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    if (rows === undefined && !existsSync(path)) return;
+    if (!Array.isArray(rows)) {
+      throw new Error(`файл людей сервиса есть, но не читается: ${path}`);
+    }
+    if (rows.length > 0) {
+      throw new Error(`в сервисе уже есть люди: ${rows.length}`);
+    }
+  }
+
+  private static sum(
+    rows: readonly Row[],
+    dropped: Readonly<Record<string, number>>,
+    skipped: readonly string[],
+  ): IntakeSummary {
+    const count = (match: (row: Row) => boolean) => rows.filter(match).length;
+    const days = rows.map(({ createdAt }) => createdAt).sort((a, b) => a - b);
+    return {
+      people: rows.length,
+      withNick: count(({ nick }) => nick !== undefined),
+      withTimeZone: count(({ timeZone }) => timeZone !== undefined),
+      nameless: count(({ nameSource }) => nameSource === 'default'),
+      oddNames: count(({ name }) => !v.is(UserName, name)),
+      firstDay: days[0] ?? 0,
+      lastDay: days.at(-1) ?? 0,
+      dropped,
+      skipped,
+    };
+  }
+}
