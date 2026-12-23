@@ -10,7 +10,12 @@ import {
   useTempDir,
 } from 'dmg-core/testing';
 import { RenameUserUcDef, UserModuleDef } from 'open-users';
-import { type UsersSource, users, Visitors } from 'open-users/connect';
+import {
+  type UsersSource,
+  users,
+  Visitors,
+  type VisitorsSpec,
+} from 'open-users/connect';
 import { LiveService } from './live-service.fixture';
 
 // Приложение без заготовки ролей: права — свои, из `subject`.
@@ -26,7 +31,10 @@ beforeEach(() => {
 });
 afterEach(() => service.down());
 
-function start(source: Partial<UsersSource> = {}) {
+function start(
+  source: Partial<UsersSource> = {},
+  subject?: VisitorsSpec<AppUser>['subject'],
+) {
   const { app, logs } = testAppContext();
   const api = new ApiApp<AppUser>(app, [
     users({ url: service.url, app: 'bot', ...source }),
@@ -34,7 +42,8 @@ function start(source: Partial<UsersSource> = {}) {
   const visitors = new Visitors<AppUser>({
     api,
     logger: app.logger,
-    subject: ({ uuid, name }) => ({ uuid, title: `Мастер ${name}` }),
+    subject:
+      subject ?? (({ uuid, name }) => ({ uuid, title: `Мастер ${name}` })),
   });
   return { api, visitors, logs };
 }
@@ -80,6 +89,30 @@ describe('Visitors.byId', () => {
     await expect(visitors.byId(ANNA.uuid, testTrace())).rejects.toThrow(
       'SERVER_INTERNAL',
     );
+  });
+});
+
+describe('subject приложения', () => {
+  it('другой uuid — исключение', async () => {
+    const { visitors } = start({}, () => ({ uuid: testUuid(5), title: '' }));
+    await expect(visitors.byId(ANNA.uuid, testTrace())).rejects.toThrow(
+      'не тот uuid',
+    );
+  });
+
+  it('после сверки ника видит новый', async () => {
+    const { visitors } = start({}, ({ uuid, nick = '' }) => ({
+      uuid,
+      title: nick,
+    }));
+    const visitor = expectOk(
+      await visitors.byTelegram(
+        { telegramId: 1, nick: 'new' },
+        testTrace(),
+        known,
+      ),
+    );
+    expect(visitor.caller.subject()?.title).toBe('new');
   });
 });
 

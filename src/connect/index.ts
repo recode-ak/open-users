@@ -8,6 +8,7 @@ export {
 } from './users';
 export {
   type TelegramSender,
+  type UsersUnavailable,
   type Visitor,
   Visitors,
   type VisitorsSpec,

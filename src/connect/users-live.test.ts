@@ -446,6 +446,24 @@ describe('сервис недоступен, копия есть', () => {
     },
   );
 
+  it('оборванная правка исполнилась после чтения — минуту спрашивают сервис, потом копию', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    service.around = async () => new Response('обрыв');
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    service.around = (run) => run();
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анна']);
+    expectOk(await direct().rename('Аня'));
+
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+
+    app.later(60_000);
+    expectOk(await app.byIds(ANNA.uuid));
+    service.requests.length = 0;
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toEqual([]);
+  });
+
   it('процесс упал, не дождавшись ответа правки, — новый переспросит сервис', async () => {
     const app = copied();
     expectOk(await app.byIds(ANNA.uuid));

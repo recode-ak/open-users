@@ -10,6 +10,12 @@ const Entries = v.array(Entry);
 type Entry = v.InferOutput<typeof Entry>;
 
 /**
+ * Сколько после правки ответы чтений не считаются свежими: оборванная по
+ * тайм-ауту правка может исполниться и после чтения.
+ */
+const SETTLE = 60_000;
+
+/**
  * Копия людей приложения: всё, что ответил сервис, — в памяти и в файле. Битый
  * файл — исключение, и он не перезаписывается: по копиям восстанавливают людей.
  * Файл — одному процессу. Не записался — ошибка в журнал, ответ не страдает.
@@ -21,6 +27,8 @@ export class UsersCopy {
   /** Счётчик правок и какая из них была у человека последней. */
   private edits = 0;
   private readonly editedAt = new Map<string, number>();
+  /** До какого времени человека считаем правленым только что. */
+  private readonly settlesAt = new Map<string, number>();
 
   constructor(
     path: string,
@@ -51,9 +59,10 @@ export class UsersCopy {
 
   /** Ответ чтения, начатого на отметке `since`. */
   async keepRead(users: readonly UserView[], since: number): Promise<void> {
+    const now = this.app.clock();
     await this.put(
       users.filter(({ uuid }) => (this.editedAt.get(uuid) ?? 0) <= since),
-      this.app.clock(),
+      ({ uuid }) => (now < (this.settlesAt.get(uuid) ?? 0) ? 0 : now),
     );
   }
 
@@ -62,13 +71,13 @@ export class UsersCopy {
    * правка разом, повтор запроса), поэтому следующее чтение идёт к сервису.
    */
   async keepEdit(user: UserView): Promise<void> {
-    this.editedAt.set(user.uuid, ++this.edits);
-    await this.put([user], 0);
+    this.touch(user.uuid);
+    await this.put([user], () => 0);
   }
 
   /** Человека правят, и записалось ли — неизвестно: следующее чтение идёт к сервису. */
   async doubt(uuid: string): Promise<void> {
-    this.editedAt.set(uuid, ++this.edits);
+    this.touch(uuid);
     const entries = await this.entries();
     const entry = entries.get(uuid);
     if (entry === undefined || entry.at === 0) return;
@@ -76,10 +85,18 @@ export class UsersCopy {
     await this.save(entries);
   }
 
-  private async put(users: readonly UserView[], at: number): Promise<void> {
+  private touch(uuid: string): void {
+    this.editedAt.set(uuid, ++this.edits);
+    this.settlesAt.set(uuid, this.app.clock() + SETTLE);
+  }
+
+  private async put(
+    users: readonly UserView[],
+    at: (user: UserView) => number,
+  ): Promise<void> {
     if (users.length === 0) return;
     const entries = await this.entries();
-    for (const user of users) entries.set(user.uuid, { user, at });
+    for (const user of users) entries.set(user.uuid, { user, at: at(user) });
     await this.save(entries);
   }
 

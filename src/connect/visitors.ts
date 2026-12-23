@@ -36,9 +36,14 @@ export type Visitor<S extends Identified> =
 export type VisitorsSpec<S extends Identified> = {
   readonly api: Pick<ApiApp<S>, 'dispatch'>;
   readonly logger: Pick<Logger, 'warn'>;
-  /** Своё у приложения: из человека — субъект с ролями и правами. */
+  /** Своё у приложения: из человека — субъект с ролями и правами; uuid — тот же. */
   readonly subject: (user: UserView, trace: Trace) => S | Promise<S>;
 };
+
+/** Сервис людей молчит, а в копии ответа нет. */
+export type UsersUnavailable = ReturnType<
+  typeof CoreErrors.SERVICE_UNAVAILABLE.make
+>;
 
 const FROM = { kind: 'app', module: 'open-users', name: 'visitors' } as const;
 
@@ -108,6 +113,9 @@ export class Visitors<S extends Identified> {
 
   private async known(user: UserView, trace: Trace) {
     const subject = await this.spec.subject(user, trace);
+    if (subject.uuid !== user.uuid) {
+      throw new Error('open-users: subject вернул не тот uuid, что у человека');
+    }
     return { caller: new UserCaller<S>(subject), user };
   }
 
@@ -129,7 +137,8 @@ export class Visitors<S extends Identified> {
       new SystemCaller<S>(FROM, visitor.caller),
       trace,
     );
-    if (res.ok) return { ...visitor, user: res.value };
+    // Субъект — заново: приложение могло взять в него ник.
+    if (res.ok) return this.known(res.value, trace);
     this.spec.logger.warn('open-users', 'Ник не сверен', {
       code: res.error.code,
     });
