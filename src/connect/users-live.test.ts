@@ -731,6 +731,38 @@ describe('пауза после сбоя: сервис завис', () => {
     expect(service.requests).toHaveLength(1);
   });
 
+  it('регистрация знакомого — чтение: в паузу отвечает копия', async () => {
+    const { app, hang } = await stale();
+    hang(1000);
+    expectOk(await app.byIds(ANNA.uuid));
+
+    expect(expectOk(await app.register(1))).toMatchObject(ANNA);
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
+  it('на правку ответили — в паузу её человек как все', async () => {
+    const { app, hang } = await stale(BORIS.uuid);
+    expectOk(await app.rename('Аня'));
+    hang();
+    expectOk(await app.byIds(BORIS.uuid));
+    service.requests.length = 0;
+
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+    expect(service.requests).toEqual([]);
+  });
+
+  it('срок вышел, но спрашивать не о ком — проверка остаётся следующему', async () => {
+    const { app, pass, hang, revive } = await stale();
+    expectOk(await app.byIds(ANNA.uuid));
+    hang();
+    expectErr(await app.byIds(BORIS.uuid), 'SERVICE_UNAVAILABLE');
+    pass(10_000);
+    revive();
+
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(names(expectOk(await app.byIds(BORIS.uuid)))).toEqual(['Борис']);
+  });
+
   it('без копии паузы нет: спрашивают каждый раз', async () => {
     const app = direct();
     let now = 0;
