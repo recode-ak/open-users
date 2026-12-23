@@ -381,6 +381,55 @@ describe('сервис недоступен, копия есть', () => {
     }
   });
 
+  it('две правки, ответы в обратном порядке — читается верное, и после перезапуска', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    const held = Promise.withResolvers<void>();
+    const executed = Promise.withResolvers<void>();
+    service.around = async (run) => {
+      const response = await run();
+      executed.resolve();
+      await held.promise;
+      return response;
+    };
+    const renaming = app.rename('Аня');
+    await executed.promise;
+    service.around = (run) => run();
+    expectOk(await app.setTimeZone('Asia/Oral'));
+    held.resolve();
+    expectOk(await renaming);
+
+    for (const reader of [copied(), app]) {
+      expect(expectOk(await reader.byIds(ANNA.uuid)).users).toMatchObject([
+        { name: 'Аня', timeZone: 'Asia/Oral' },
+      ]);
+    }
+  });
+
+  it('процесс упал, не дождавшись ответа правки, — новый переспросит сервис', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    const executed = Promise.withResolvers<void>();
+    service.around = async (run) => {
+      await run();
+      executed.resolve();
+      return new Promise<Response>(() => {});
+    };
+    void app.rename('Аня');
+    await executed.promise;
+    service.around = (run) => run();
+
+    expect(names(expectOk(await copied().byIds(ANNA.uuid)))).toEqual(['Аня']);
+  });
+
+  it('бессрочная копия правку не прячет', async () => {
+    const app = copied(Number.POSITIVE_INFINITY);
+    expectOk(await app.byIds(ANNA.uuid));
+    expectOk(await app.rename('Аня'));
+    expectOk(await direct().rename('Анюта'));
+    expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Анюта']);
+  });
+
   it('связь оборвалась на правке — следующее чтение идёт к сервису, хотя копия свежая', async () => {
     const app = copied();
     expectOk(await app.byIds(ANNA.uuid));
@@ -526,6 +575,30 @@ it('прочий отказ сервиса копией не прикрывае�
 });
 
 describe('файл копии', () => {
+  it('битый — правка не уходит к сервису, а значения в журнал не попадают', async () => {
+    await Bun.write(copyFile(), '[{"user":{"telegramId":"777001"}}]');
+    const app = copied();
+
+    expectErr(await app.rename('Аня'), 'SERVER_INTERNAL');
+
+    expect(service.requests).toEqual([]);
+    expect(JSON.stringify(app.logs)).toContain('0.user.telegramId');
+    expect(JSON.stringify(app.logs)).not.toContain('777001');
+  });
+
+  it('вторая часть списка — поломка: первая в копии осталась', async () => {
+    const app = copied();
+    const many = Array.from({ length: 100 }, (_, i) => testUuid(i + 100));
+    service.around = async (run) =>
+      service.requests.length === 2
+        ? Response.json({ ok: true, value: {} })
+        : run();
+
+    expectErr(await app.byIds(ANNA.uuid, ...many), 'SERVER_INTERNAL');
+
+    expect(await Bun.file(copyFile()).json()).toMatchObject([{ user: ANNA }]);
+  });
+
   it('битый — сбой, файл цел; починили — работает без перезапуска', async () => {
     await Bun.write(copyFile(), '[{"user":{}}]');
     const app = copied();

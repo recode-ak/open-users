@@ -41,7 +41,7 @@ export class UsersCopy {
 
   isFresh({ at }: Entry): boolean {
     const age = this.app.clock() - at;
-    return age >= 0 && age < this.maxAge;
+    return at > 0 && age >= 0 && age < this.maxAge;
   }
 
   /** Отметка перед чтением: ответ, который обогнала правка, копию не меняет. */
@@ -53,29 +53,32 @@ export class UsersCopy {
   async keepRead(users: readonly UserView[], since: number): Promise<void> {
     await this.put(
       users.filter(({ uuid }) => (this.editedAt.get(uuid) ?? 0) <= since),
+      this.app.clock(),
     );
   }
 
-  /** Ответ удачной правки. */
+  /**
+   * Ответ удачной правки — на случай сбоя: он мог устареть, пока шёл (вторая
+   * правка разом, повтор запроса), поэтому следующее чтение идёт к сервису.
+   */
   async keepEdit(user: UserView): Promise<void> {
     this.editedAt.set(user.uuid, ++this.edits);
-    await this.put([user]);
+    await this.put([user], 0);
   }
 
-  /** Правка не удалась, записалось ли — неизвестно: следующее чтение идёт к сервису. */
+  /** Человека правят, и записалось ли — неизвестно: следующее чтение идёт к сервису. */
   async doubt(uuid: string): Promise<void> {
     this.editedAt.set(uuid, ++this.edits);
     const entries = await this.entries();
     const entry = entries.get(uuid);
-    if (entry === undefined) return;
+    if (entry === undefined || entry.at === 0) return;
     entries.set(uuid, { ...entry, at: 0 });
     await this.save(entries);
   }
 
-  private async put(users: readonly UserView[]): Promise<void> {
+  private async put(users: readonly UserView[], at: number): Promise<void> {
     if (users.length === 0) return;
     const entries = await this.entries();
-    const at = this.app.clock();
     for (const user of users) entries.set(user.uuid, { user, at });
     await this.save(entries);
   }
@@ -90,8 +93,15 @@ export class UsersCopy {
 
   private async load(): Promise<Map<string, Entry>> {
     const raw = await this.file.read();
-    const entries = raw === undefined ? [] : v.parse(Entries, raw);
-    return new Map(entries.map((entry) => [entry.user.uuid, entry]));
+    const parsed = v.safeParse(Entries, raw === undefined ? [] : raw);
+    if (!parsed.success) {
+      // Только пути: в значениях — номера и имена людей, а это уйдёт в журнал.
+      const paths = parsed.issues.map((issue) => v.getDotPath(issue) ?? '—');
+      throw new Error(
+        `open-users: файл копии ${this.file.path} испорчен: ${paths.join(', ')}`,
+      );
+    }
+    return new Map(parsed.output.map((entry) => [entry.user.uuid, entry]));
   }
 
   /** По очереди: иначе более старая запись легла бы поверх новой. */

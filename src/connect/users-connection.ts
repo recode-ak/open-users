@@ -105,13 +105,13 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     }
     const since = copy.mark();
     const asked = await askInParts(this.service, stale, caller, trace);
-    if (asked.fault && !isUnavailable(asked.fault)) return asked.fault;
     await copy.keepRead(asked.users, since);
 
     const known = new Set(asked.users.map(({ uuid }) => uuid));
     this.reportLost(
       asked.answered.filter((uuid) => found.has(uuid) && !known.has(uuid)),
     );
+    if (asked.fault && !isUnavailable(asked.fault)) return asked.fault;
     for (const user of asked.users) found.set(user.uuid, user);
     const answered = new Set(asked.answered);
     const silent = stale.filter(
@@ -162,20 +162,25 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     return res;
   }
 
-  /** Правка своей записи — всегда к сервису; ничего не откладывается. */
+  /**
+   * Правка своей записи — всегда к сервису; ничего не откладывается. Сомнение
+   * ставится до отправки: процесс может упасть, не дождавшись ответа, а битая
+   * копия откажет раньше, чем правка исполнится.
+   */
   private async edit(
     copy: UsersCopy,
     command: Command<Operation>,
     caller: Caller<U>,
     trace: Trace,
   ): Promise<Answer> {
+    const uuid = caller.subject()?.uuid;
+    if (uuid !== undefined) await copy.doubt(uuid);
     const res: Answer = await this.service.dispatch(command, caller, trace);
     const user = v.safeParse(UserView, res.ok ? res.value : undefined);
     if (user.success) {
       await copy.keepEdit(user.output);
       return res;
     }
-    const uuid = caller.subject()?.uuid;
     if (uuid === undefined) return res;
     await copy.doubt(uuid);
     const lost =
