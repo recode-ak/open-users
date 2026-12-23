@@ -952,9 +952,24 @@ it('прочий отказ сервиса копией не прикрывае�
 });
 
 describe('файл копии', () => {
-  it('битый — правка не уходит к сервису, а значения в журнал не попадают', async () => {
-    await Bun.write(copyFile(), '[{"user":{"telegramId":"777001"}}]');
+  it.each([
+    ['не JSON', '[{', 'не JSON'],
+    ['не копия', '[{"user":{"telegramId":"777001"}}]', '0.user.telegramId'],
+  ])(
+    'битый до запуска: %s — сборка отказывает и называет файл, без значений',
+    async (_, text, place) => {
+      await Bun.write(copyFile(), text);
+
+      expect(() => copied()).toThrow(`${copyFile()} испорчен`);
+      expect(() => copied()).toThrow(place);
+      expect(() => copied()).not.toThrow('777001');
+      expect(await Bun.file(copyFile()).text()).toBe(text);
+    },
+  );
+
+  it('битый на ходу — правка не уходит к сервису, а значения в журнал не попадают', async () => {
     const app = copied();
+    await Bun.write(copyFile(), '[{"user":{"telegramId":"777001"}}]');
 
     expectErr(await app.rename('Аня'), 'SERVER_INTERNAL');
 
@@ -976,9 +991,9 @@ describe('файл копии', () => {
     expect(await Bun.file(copyFile()).json()).toMatchObject([{ user: ANNA }]);
   });
 
-  it('битый — сбой, файл цел; починили — работает без перезапуска', async () => {
-    await Bun.write(copyFile(), '[{"user":{}}]');
+  it('битый на ходу — сбой, файл цел; починили — работает без перезапуска', async () => {
     const app = copied();
+    await Bun.write(copyFile(), '[{"user":{}}]');
 
     expectErr(await app.byIds(ANNA.uuid), 'SERVER_INTERNAL');
     expect(await Bun.file(copyFile()).text()).toBe('[{"user":{}}]');

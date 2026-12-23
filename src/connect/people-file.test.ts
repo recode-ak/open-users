@@ -12,6 +12,14 @@ it.each([
   ['не JSON', '[{', 'не JSON'],
   ['нет дня регистрации', '[{"uuid":"","name":"Анна"}]', '0.createdAt'],
   [
+    'чужие поля',
+    JSON.stringify([
+      { ...ANNA, roles: ['ADMIN'], directChannel: 'open' },
+      { ...ANNA, uuid: testUuid(2), telegramId: 2, roles: [] },
+    ]),
+    'лишние поля roles, directChannel: первая же запись стёрла бы их',
+  ],
+  [
     'повтор номера',
     JSON.stringify([ANNA, { ...ANNA, uuid: testUuid(2) }]),
     'повтор uuid или номера',

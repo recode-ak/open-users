@@ -86,9 +86,10 @@ describe('Visitors.byId', () => {
   it('поломка — исключение, а не «недоступен»', async () => {
     const { visitors } = start();
     service.around = async () => Response.json({ ok: true, value: {} });
-    await expect(visitors.byId(ANNA.uuid, testTrace())).rejects.toThrow(
-      'SERVER_INTERNAL',
-    );
+    await expect(visitors.byId(ANNA.uuid, testTrace())).rejects.toMatchObject({
+      message: expect.stringContaining('SERVER_INTERNAL'),
+      cause: { code: 'SERVER_INTERNAL' },
+    });
   });
 });
 
