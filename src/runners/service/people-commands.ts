@@ -87,9 +87,15 @@ export class PeopleCommands {
   private summary(sum: IntakeSummary): void {
     this.out(`Людей: ${sum.people}`);
     this.out(
-      `С ником: ${sum.withNick}, с поясом: ${sum.withTimeZone}, «Без имени»: ${sum.nameless}, имя не по нынешнему правилу: ${sum.oddNames}`,
+      `С ником: ${sum.withNick}, с поясом: ${sum.withTimeZone}, «Без имени»: ${sum.nameless}`,
     );
     this.out(`Регистрация: ${day(sum.firstDay)} — ${day(sum.lastDay)}`);
+    if (sum.cleaned.length > 0) {
+      this.out(`Имя очищено: ${sum.cleaned.join(', ')}`);
+    }
+    if (sum.unfit.length > 0) {
+      this.out(`Имя непригодно, станет «Без имени»: ${sum.unfit.join(', ')}`);
+    }
     const dropped = Object.entries(sum.dropped);
     if (dropped.length > 0) {
       const fields = dropped.map(([field, count]) => `${field} — у ${count}`);

@@ -40,7 +40,7 @@ describe('import', () => {
     expect(await run('import', source)).toBe(EXIT_OK);
     expect(out).toEqual([
       'Людей: 2',
-      'С ником: 0, с поясом: 0, «Без имени»: 0, имя не по нынешнему правилу: 0',
+      'С ником: 0, с поясом: 0, «Без имени»: 0',
       'Регистрация: 2026-06-01 — 2026-06-02',
       'Отброшено: roles — у 2',
       'Ничего не записано. Записать — то же с --write',
@@ -70,6 +70,18 @@ describe('import', () => {
       stored({ uuid: id(2), telegramId: 5002, name: 'Анна 2' }),
     ]);
     expect(await Bun.file(source).text()).toBe(before);
+  });
+
+  it('имена, которые изменятся, — по uuid, самих имён нет', async () => {
+    await give(source, [
+      pupil(1, { name: 'Анна\nИванова' }),
+      pupil(2, { name: '@anna' }),
+    ]);
+    await run('import', source);
+
+    expect(out).toContain(`Имя очищено: ${id(1)}`);
+    expect(out).toContain(`Имя непригодно, станет «Без имени»: ${id(2)}`);
+    expect(out.join()).not.toMatch(/Анна|@anna/);
   });
 
   it('пары — отказ, не записано даже с --write', async () => {

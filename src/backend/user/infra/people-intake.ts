@@ -4,7 +4,11 @@ import { dirname, join } from 'node:path';
 import { err, ok, type Result } from 'dmg-core';
 import { JsonFile } from 'dmg-core/app';
 import * as v from 'valibot';
-import { UserArDef, UserName } from '../../../platform/domain/user';
+import {
+  USER_NAME_DEFAULT,
+  UserArDef,
+  UserName,
+} from '../../../platform/domain/user';
 import { UserRows } from './user.json-repo';
 
 type Row = v.InferOutput<typeof UserRows>[number];
@@ -16,13 +20,23 @@ export type IntakeSummary = {
   readonly withTimeZone: number;
   /** Имя подставлено: бот попросит назваться. */
   readonly nameless: number;
-  /** Имя не по нынешнему правилу: принимается как есть. */
-  readonly oddNames: number;
+  /** uuid тех, чьё имя очищено правилом операций. */
+  readonly cleaned: readonly string[];
+  /** uuid тех, чьё имя непригодно и после чистки: стало «Без имени». */
+  readonly unfit: readonly string[];
   readonly firstDay: number;
   readonly lastDay: number;
   /** Чужое поле → у скольких людей отброшено. */
   readonly dropped: Readonly<Record<string, number>>;
   readonly skipped: readonly string[];
+};
+
+/** Имя по правилу операций: иначе его чтение роняло бы приложения. */
+const named = (row: Row): Row => {
+  const name = v.safeParse(UserName, row.name);
+  return name.success
+    ? { ...row, name: name.output }
+    : { ...row, name: USER_NAME_DEFAULT, nameSource: 'default' };
 };
 
 const RecordOf = v.record(v.string(), v.unknown());
@@ -42,7 +56,7 @@ const sharing = (rows: readonly Row[], key: 'uuid' | 'telegramId') =>
 
 /**
  * Приём людей другого приложения — один раз, в пустой сервис. Источник только
- * читается; uuid, день регистрации и источник имени сохраняются.
+ * читается; uuid и день регистрации сохраняются, имя — по правилу `UserName`.
  */
 export class PeopleIntake {
   private constructor(
@@ -62,6 +76,8 @@ export class PeopleIntake {
       return err([`пропустить некого, такого uuid нет: ${unknown.join(', ')}`]);
     }
     const rows: Row[] = [];
+    const cleaned: string[] = [];
+    const unfit: string[] = [];
     const dropped: Record<string, number> = {};
     const problems: string[] = [];
     for (const [index, record] of records.entries()) {
@@ -79,7 +95,11 @@ export class PeopleIntake {
         problems.push(`${place}: ${[...new Set(places)].join(', ')}`);
         continue;
       }
-      rows.push(parsed.output);
+      const row = named(parsed.output);
+      rows.push(row);
+      if (row.name !== parsed.output.name) {
+        (row.nameSource === 'default' ? unfit : cleaned).push(row.uuid);
+      }
       for (const field of Object.keys(record)) {
         if (field in UserArDef.state.entries) continue;
         dropped[field] = (dropped[field] ?? 0) + 1;
@@ -95,7 +115,13 @@ export class PeopleIntake {
     if (problems.length > 0) return err(problems);
     if (rows.length === 0) return err(['в файле нет списка людей']);
     return ok(
-      new PeopleIntake(rows, PeopleIntake.sum(rows, dropped, [...skip])),
+      new PeopleIntake(rows, {
+        ...PeopleIntake.sum(rows),
+        cleaned,
+        unfit,
+        dropped,
+        skipped: [...skip],
+      }),
     );
   }
 
@@ -144,9 +170,7 @@ export class PeopleIntake {
 
   private static sum(
     rows: readonly Row[],
-    dropped: Readonly<Record<string, number>>,
-    skipped: readonly string[],
-  ): IntakeSummary {
+  ): Omit<IntakeSummary, 'cleaned' | 'unfit' | 'dropped' | 'skipped'> {
     const count = (match: (row: Row) => boolean) => rows.filter(match).length;
     const days = rows.map(({ createdAt }) => createdAt).sort((a, b) => a - b);
     return {
@@ -154,11 +178,8 @@ export class PeopleIntake {
       withNick: count(({ nick }) => nick !== undefined),
       withTimeZone: count(({ timeZone }) => timeZone !== undefined),
       nameless: count(({ nameSource }) => nameSource === 'default'),
-      oddNames: count(({ name }) => !v.is(UserName, name)),
       firstDay: days[0] ?? 0,
       lastDay: days.at(-1) ?? 0,
-      dropped,
-      skipped,
     };
   }
 }

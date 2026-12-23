@@ -59,13 +59,14 @@ const intake = (raw: unknown, skip: string[] = []) => {
 };
 
 describe('предпросмотр', () => {
-  it('итог: числа, дни, отброшенное и имена не по правилу', () => {
+  it('итог: числа, дни, отброшенное; непригодное имя названо', () => {
     expect(intake([anna, boris, nameless]).summary).toEqual({
       people: 3,
       withNick: 1,
       withTimeZone: 1,
-      nameless: 1,
-      oddNames: 1,
+      nameless: 2,
+      cleaned: [],
+      unfit: [id(2)],
       firstDay: DAY,
       lastDay: LATER,
       dropped: { roles: 3, directChannel: 1 },
@@ -77,6 +78,29 @@ describe('предпросмотр', () => {
     const { summary } = intake([anna, { uuid: id(9), name: '' }], [id(9)]);
 
     expect([summary.people, summary.skipped]).toEqual([1, [id(9)]]);
+  });
+});
+
+describe('имена — тем же правилом, что в операциях', () => {
+  it('невидимое и переводы строк чистятся, источник имени прежний', async () => {
+    const messy = { ...anna, name: 'Анна\nИванова\u200b' };
+    const taken = intake([messy, boris]);
+    await taken.save(target);
+
+    expect(taken.summary.cleaned).toEqual([id(1)]);
+    expect((await Bun.file(target).json())[0]).toMatchObject({
+      name: 'Анна Иванова',
+      nameSource: 'given',
+    });
+  });
+
+  it('непригодное и после чистки — «Без имени», как при регистрации', async () => {
+    await intake([{ ...anna, name: 't.me/anna' }]).save(target);
+
+    expect((await Bun.file(target).json())[0]).toMatchObject({
+      name: 'Без имени',
+      nameSource: 'default',
+    });
   });
 });
 
@@ -136,7 +160,13 @@ describe('запись', () => {
     const { roles: _, ...old } = boris;
     expect(await Bun.file(target).json()).toEqual([
       kept,
-      { ...old, updatedAt: LATER, version: 0 },
+      {
+        ...old,
+        name: 'Без имени',
+        nameSource: 'default',
+        updatedAt: LATER,
+        version: 0,
+      },
     ]);
     expect(readdirSync(dir)).toEqual(['user.user.json']);
   });
