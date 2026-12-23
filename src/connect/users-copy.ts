@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { serializeError } from 'dmg-core';
 import { type AppContext, JsonFile } from 'dmg-core/app';
 import * as v from 'valibot';
@@ -36,6 +37,20 @@ export class UsersCopy {
     private readonly app: Pick<AppContext, 'clock' | 'logger'>,
   ) {
     this.file = new JsonFile(path);
+    this.check(path);
+  }
+
+  /** При сборке: иначе приложение поднялось бы и никого не узнавало. */
+  private check(path: string): void {
+    if (!existsSync(path)) return;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (error) {
+      if (error instanceof SyntaxError) throw this.broken('не JSON');
+      throw error;
+    }
+    this.parse(raw);
   }
 
   async byId(uuid: string): Promise<Entry | undefined> {
@@ -110,15 +125,23 @@ export class UsersCopy {
 
   private async load(): Promise<Map<string, Entry>> {
     const raw = await this.file.read();
-    const parsed = v.safeParse(Entries, raw === undefined ? [] : raw);
+    return this.parse(raw === undefined ? [] : raw);
+  }
+
+  private parse(raw: unknown): Map<string, Entry> {
+    const parsed = v.safeParse(Entries, raw);
     if (!parsed.success) {
       // Только пути: в значениях — номера и имена людей, а это уйдёт в журнал.
       const paths = parsed.issues.map((issue) => v.getDotPath(issue) ?? '—');
-      throw new Error(
-        `open-users: файл копии ${this.file.path} испорчен: ${paths.join(', ')}`,
-      );
+      throw this.broken(paths.join(', '));
     }
     return new Map(parsed.output.map((entry) => [entry.user.uuid, entry]));
+  }
+
+  private broken(what: string): Error {
+    return new Error(
+      `open-users: файл копии ${this.file.path} испорчен: ${what}`,
+    );
   }
 
   /** По очереди: иначе более старая запись легла бы поверх новой. */

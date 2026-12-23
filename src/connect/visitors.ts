@@ -151,6 +151,9 @@ export class Visitors<S extends Identified> {
         service: ExternalUserModuleDef.name,
       });
     }
-    throw new Error(`open-users: кто пришёл, не узнать — ${error.code}`);
+    // Код — ещё и в `cause`: разбирать текст раннеру незачем.
+    throw new Error(`open-users: кто пришёл, не узнать — ${error.code}`, {
+      cause: { code: error.code },
+    });
   }
 }

@@ -44,7 +44,13 @@ export class PeopleFile implements RowsFile {
     }
     if (saved === undefined) return undefined;
     const parsed = v.safeParse(UserRows, saved);
-    if (parsed.success) return saved;
+    if (parsed.success) {
+      const extra = lostFields(saved, parsed.output);
+      if (extra.length === 0) return saved;
+      throw broken(
+        `лишние поля ${extra.join(', ')}: первая же запись стёрла бы их`,
+      );
+    }
     const places = parsed.issues.map((issue) => v.getDotPath(issue));
     throw broken(
       places
@@ -58,3 +64,12 @@ export class PeopleFile implements RowsFile {
     else this.rows = rows;
   }
 }
+
+/** Поля, которых нет в разобранных записях: их у общих людей не бывает. */
+const lostFields = (saved: unknown, rows: readonly object[]): string[] => {
+  const raw = v.parse(v.array(v.record(v.string(), v.unknown())), saved);
+  const lost = raw.flatMap((record, i) =>
+    Object.keys(record).filter((field) => !Object.hasOwn(rows[i] ?? {}, field)),
+  );
+  return [...new Set(lost)];
+};
