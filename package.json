@@ -9,7 +9,7 @@
     "valibot": "^1.5.0",
     "@valibot/to-json-schema": "^1.8.0"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "arch:check": "bun scripts/arch-check.ts",
@@ -25,7 +25,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./connect": "./src/connect/index.ts"
+    "./connect": "./src/connect/index.ts",
+    "./dmg-core": "./src/gen/index.ts"
   },
   "peerDependencies": {
     "dmg-core": ">=0.30.0",
@@ -34,6 +35,9 @@
   "files": [
     "src/index.ts",
     "src/connect",
+    "src/gen",
+    "record/platform/domain/member",
+    "record/backend/member",
     "src/platform/domain/user",
     "src/backend/user",
     "!src/**/*.test.ts",
@@ -42,6 +46,7 @@
     "!src/platform/domain/user/testing.ts",
     "docs/contract.md",
     "docs/guides/connect.md",
+    "docs/guides/roles.md",
     "CHANGELOG.md"
   ]
 }
