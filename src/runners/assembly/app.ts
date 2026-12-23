@@ -11,6 +11,8 @@ import {
   type ModuleFactory,
   systemClock,
 } from 'dmg-core/app';
+import { createUserModule, UserJsonRepo } from '../../backend/user';
+import { UserModuleDef } from '../../platform/domain/user/contract';
 import type { AppUser } from '../../platform/kernel/app-user';
 import type { AppEnv, AppPorts, CallerResolver } from './app.types';
 import { AppCallerResolver } from './app-caller-resolver';
@@ -32,6 +34,15 @@ export class App {
     // с замыканием на репозитории. Вставляет `dmg-core gen module`
     // (Def — и в состав `AppDef`, `gen.appDef`), репозитории — `gen aggregate`.
     const modules: ModuleFactory<AppUser>[] = [
+      {
+        def: UserModuleDef,
+        create: (deps) =>
+          createUserModule({
+            ...deps,
+            userRepo: new UserJsonRepo(join(env.dataDir, 'user.user.json')),
+            // gen:repos:user
+          }),
+      },
       // gen:modules
     ];
     this.api = new ApiApp(context, modules);
