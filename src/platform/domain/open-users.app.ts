@@ -4,8 +4,9 @@ import { AppDef } from 'dmg-core';
 /** Манифест приложения: полный состав модулей (MAN-15). */
 export const OpenUsersAppDef = AppDef.define({
   name: 'open-users',
-  label: 'TODO: название приложения',
-  description: 'TODO: что делает приложение',
+  label: 'Общий сервис людей',
+  description:
+    'Кто этот человек: uuid, имя, Telegram, часовой пояс — для приложений, у которых люди общие.',
   modules: [
     // gen:modules
   ],
