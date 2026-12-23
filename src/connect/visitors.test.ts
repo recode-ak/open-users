@@ -120,6 +120,20 @@ describe('Visitors.byTelegram', () => {
     });
   });
 
+  it('имя годится — остаётся; пустой ник — это «ника нет», сверять нечего', async () => {
+    const { visitors } = start();
+    const sender = { telegramId: 7, name: 'Вера', nick: ' ' };
+
+    for (const mode of [anyone, known]) {
+      const { user } = expectOk(
+        await visitors.byTelegram(sender, testTrace(), mode),
+      );
+      expect(user?.name).toBe('Вера');
+      expect(user?.nick).toBeUndefined();
+    }
+    expect(service.requests).not.toContain('syncNick');
+  });
+
   it.each([
     { title: 'сменился', nick: 'new_anna', expected: 'new_anna' },
     { title: 'пропал', nick: undefined, expected: undefined },

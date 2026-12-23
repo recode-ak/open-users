@@ -406,6 +406,46 @@ describe('сервис недоступен, копия есть', () => {
     }
   });
 
+  it.each([
+    { title: 'удалась', broken: false },
+    { title: 'оборвалась', broken: true },
+  ])(
+    'чтение началось, пока правка шла, а она $title — старое свежим не станет',
+    async ({ broken }) => {
+      const app = copied();
+      expectOk(await app.byIds(ANNA.uuid));
+      const sent = Promise.withResolvers<void>();
+      const execute = Promise.withResolvers<void>();
+      const readOld = Promise.withResolvers<void>();
+      const deliver = Promise.withResolvers<void>();
+      service.around = async (run) => {
+        if (service.requests.at(-1) === 'renameUser') {
+          sent.resolve();
+          await execute.promise;
+          const response = await run();
+          return broken ? new Response('обрыв') : response;
+        }
+        const response = await run();
+        readOld.resolve();
+        if (!broken) await deliver.promise;
+        return response;
+      };
+      const renaming = app.rename('Аня');
+      await sent.promise;
+      const reading = app.byIds(ANNA.uuid);
+      await readOld.promise;
+      // Оборвалась — чтение успело лечь в копию; удалась — его ответ ещё в пути.
+      if (broken) await reading;
+      execute.resolve();
+      expect((await renaming).ok).toBe(!broken);
+      deliver.resolve();
+      await reading;
+      service.around = (run) => run();
+
+      expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+    },
+  );
+
   it('процесс упал, не дождавшись ответа правки, — новый переспросит сервис', async () => {
     const app = copied();
     expectOk(await app.byIds(ANNA.uuid));
