@@ -10,18 +10,20 @@ import {
   type Trace,
   type UseCaseErrorOf,
 } from 'dmg-core';
-import type { Logger } from 'dmg-core/app';
+import type { AppContext } from 'dmg-core/app';
 import * as v from 'valibot';
 import {
   type ExternalUserModuleDef,
   GetUserByTelegramIdUcDef,
   GetUsersByIdsUcDef,
   RegisterByTelegramUcDef,
+  SyncNickUcDef,
   UserErrors,
   UserView,
 } from '../platform/domain/user/contract';
 import { askInParts, type UsersClient } from './ask-in-parts';
-import type { UsersCopy } from './users-copy';
+import { ServicePause } from './service-pause';
+import { SETTLE, type UsersCopy } from './users-copy';
 
 type Operation = (typeof ExternalUserModuleDef)['useCases'][number];
 
@@ -36,16 +38,28 @@ const isUnavailable = (res: Answer) =>
 /**
  * Связь с живым сервисом по § 5 договора: копия моложе часа отвечает без
  * запроса, при сбое — любого возраста. Без копии любой сбой — «недоступен».
+ * После медленного сбоя чтения с копией какое-то время сервис не ждут
+ * (`ServicePause`).
  *
  * Ответ не по схеме в копию не ложится и уходит как есть: `remoteModule`
  * сверит его сам и ответит поломкой, а не «недоступен».
  */
 export class UsersConnection<U extends Identified> implements UsersClient<U> {
+  private readonly service: ServicePause<U>;
+  /**
+   * Правки имени и пояса без ответа: чья и до какого времени она ещё может
+   * исполниться. Ответ снимает только свою: повтор и другая правка о ней не
+   * говорят.
+   */
+  private readonly unanswered = new Set<{ uuid: string; until: number }>();
+
   constructor(
-    private readonly service: UsersClient<U>,
+    service: UsersClient<U>,
     private readonly copy: UsersCopy | undefined,
-    private readonly logger: Logger,
-  ) {}
+    private readonly app: Pick<AppContext, 'clock' | 'logger'>,
+  ) {
+    this.service = new ServicePause(service, app.clock);
+  }
 
   async dispatch<D extends Operation>(
     command: Command<D>,
@@ -104,7 +118,12 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
       if (!entry || !copy.isFresh(entry)) stale.push(uuid);
     }
     const since = copy.mark();
-    const asked = await askInParts(this.service, stale, caller, trace);
+    const asked = await askInParts(
+      this.service,
+      this.worthAsking(stale),
+      caller,
+      trace,
+    );
     await copy.keepRead(asked.users, since);
 
     const known = new Set(asked.users.map(({ uuid }) => uuid));
@@ -140,6 +159,11 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     );
     const entry = await copy.byTelegramId(telegramId);
     if (entry && copy.isFresh(entry)) return ok(entry.user);
+    // Прямая регистрация незнакомого идёт к сервису и в паузу.
+    const reads = entry || command.uc === GetUserByTelegramIdUcDef.name;
+    if (reads && this.worthAsking([entry?.user.uuid]).length === 0) {
+      return entry ? ok(entry.user) : unavailable();
+    }
     const since = copy.mark();
     const res: Answer = await this.service.dispatch(
       entry ? GetUserByTelegramIdUcDef.command({ telegramId }) : command,
@@ -174,8 +198,20 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     trace: Trace,
   ): Promise<Answer> {
     const uuid = caller.subject()?.uuid;
-    if (uuid !== undefined) await copy.doubt(uuid);
+    // Сверка ника повторится при следующем обращении: ждать её незачем.
+    const nick = command.uc === SyncNickUcDef.name;
+    if (nick && this.service.holds()) return unavailable();
+    const now = this.app.clock();
+    const sent = { uuid: uuid ?? '', until: now + SETTLE };
+    for (const old of this.unanswered) {
+      if (old.until <= now) this.unanswered.delete(old);
+    }
+    if (uuid !== undefined) {
+      if (!nick) this.unanswered.add(sent);
+      await copy.doubt(uuid);
+    }
     const res: Answer = await this.service.dispatch(command, caller, trace);
+    if (!isUnavailable(res)) this.unanswered.delete(sent);
     const user = v.safeParse(UserView, res.ok ? res.value : undefined);
     if (user.success) {
       await copy.keepEdit(user.output);
@@ -192,9 +228,23 @@ export class UsersConnection<U extends Identified> implements UsersClient<U> {
     return unavailable();
   }
 
+  /**
+   * О ком идти к сервису: в паузу — лишь о том, чья правка без ответа: она
+   * могла исполниться, а копия показала бы прежнее.
+   */
+  private worthAsking<T extends string | undefined>(uuids: readonly T[]): T[] {
+    if (uuids.length === 0 || !this.service.holds()) return [...uuids];
+    const now = this.app.clock();
+    const edited = new Set<string | undefined>();
+    for (const { uuid, until } of this.unanswered) {
+      if (now < until) edited.add(uuid);
+    }
+    return uuids.filter((uuid) => edited.has(uuid));
+  }
+
   private reportLost(uuids: readonly string[]): void {
     if (uuids.length === 0) return;
-    this.logger.error(
+    this.app.logger.error(
       'open-users',
       'Сервис не знает людей, которые есть в копии: он потерял данные',
       { uuids },

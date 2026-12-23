@@ -26,8 +26,31 @@ export class PeopleFile implements RowsFile {
   }
 
   async read(): Promise<unknown> {
-    const saved = await this.disk?.read();
+    if (this.disk === undefined) return this.rows;
+    const saved = await this.saved(this.disk);
     return saved === undefined ? this.rows : saved;
+  }
+
+  /** Файл правят и руками, поэтому ошибка называет его и место, без значений. */
+  private async saved(disk: JsonFile): Promise<unknown> {
+    const broken = (what: string) =>
+      new Error(`open-users: файл людей ${disk.path} испорчен: ${what}`);
+    let saved: unknown;
+    try {
+      saved = await disk.read();
+    } catch (error) {
+      if (error instanceof SyntaxError) throw broken('не JSON');
+      throw error;
+    }
+    if (saved === undefined) return undefined;
+    const parsed = v.safeParse(UserRows, saved);
+    if (parsed.success) return saved;
+    const places = parsed.issues.map((issue) => v.getDotPath(issue));
+    throw broken(
+      places
+        .map((place) => place ?? 'не список, либо повтор uuid или номера')
+        .join(', '),
+    );
   }
 
   async write(rows: unknown): Promise<void> {
