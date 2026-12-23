@@ -12,4 +12,4 @@ export { SyncNickUcDef } from './user/uc/sync-nick.uc';
 export { UserFullView, UserView } from './user/user.ar';
 export { UserErrors } from './user/user.errors';
 export { USER_NAME_DEFAULT, UserName } from './user/user-name';
-export { UserModuleDef } from './user.module';
+export { ExternalUserModuleDef, UserModuleDef } from './user.module';

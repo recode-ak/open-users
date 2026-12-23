@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { StateOf } from 'dmg-core';
-import { VersionConflict } from 'dmg-core/app';
+import { JsonFile, VersionConflict } from 'dmg-core/app';
 import { expectOk, RepoContract, testUuid, useTempDir } from 'dmg-core/testing';
 import { UserAr, type UserArDef } from '../../../platform/domain/user';
 import { stored, T0 } from '../../../platform/domain/user/testing';
@@ -23,7 +23,7 @@ const one = (ar: UserAr | undefined) => (ar ? [ar] : []);
 let next = 100;
 new RepoContract<UserAr, StateOf<typeof UserArDef>, UserRepo>({
   name: 'UserJsonRepo',
-  real: (path) => new UserJsonRepo(path),
+  real: (path) => new UserJsonRepo(new JsonFile(path)),
   fake: () => new UserRepoFake(),
   sample: (uuid) => fresh(uuid, next++),
   restore: UserAr.restore,
@@ -55,7 +55,7 @@ describe('UserJsonRepo: один номер Telegram — один человек
   const file = () => dir().file('users.json');
 
   it('две новые записи с одним номером разом — вторая VersionConflict', async () => {
-    const repo = new UserJsonRepo(file());
+    const repo = new UserJsonRepo(new JsonFile(file()));
 
     const [first, second] = await Promise.allSettled([
       repo.save(fresh(U1, 555)),
@@ -74,7 +74,7 @@ describe('UserJsonRepo: один номер Telegram — один человек
   it('в файле двое с одним номером — исключение на чтении и записи, файл цел', async () => {
     const twins = JSON.stringify([stored({ uuid: U1 }), stored({ uuid: U2 })]);
     await Bun.write(file(), twins);
-    const repo = new UserJsonRepo(file());
+    const repo = new UserJsonRepo(new JsonFile(file()));
 
     expect(repo.findById(U1)).rejects.toThrow('Один номер Telegram');
     expect(repo.save(fresh(U3, 777))).rejects.toThrow('Один номер Telegram');

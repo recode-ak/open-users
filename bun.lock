@@ -4,15 +4,17 @@
   "workspaces": {
     "": {
       "name": "open-users",
-      "dependencies": {
-        "@valibot/to-json-schema": "^1.8.0",
-        "valibot": "^1.5.0",
-      },
       "devDependencies": {
         "@biomejs/biome": "2.5.13",
         "@types/bun": "latest",
+        "@valibot/to-json-schema": "^1.8.0",
         "dmg-core": "git+ssh://git@github.com/recode-ak/dmg-core.git#v0.29.0",
         "typescript": "^7.0.2",
+        "valibot": "^1.5.0",
+      },
+      "peerDependencies": {
+        "dmg-core": ">=0.29.0",
+        "valibot": "^1.5.0",
       },
     },
   },

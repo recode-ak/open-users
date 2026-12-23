@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { type Identified, SystemCaller } from 'dmg-core';
-import { ModuleFacades } from 'dmg-core/app';
+import { JsonFile, ModuleFacades } from 'dmg-core/app';
 import {
   expectErr,
   expectOk,
@@ -34,7 +34,7 @@ class RacingRepo extends UserJsonRepo {
 
 it('две регистрации с одним номером разом — обе получают одного человека', async () => {
   const file = dir().file('users.json');
-  const userRepo = new RacingRepo(file);
+  const userRepo = new RacingRepo(new JsonFile(file));
   const uc = new RegisterByTelegramUc(
     { app: testAppContext().app, facades: new ModuleFacades(), userRepo },
     UserModuleDef,
@@ -60,7 +60,7 @@ it('прочий сбой не повторяется', async () => {
     {
       app: testAppContext().app,
       facades: new ModuleFacades(),
-      userRepo: new BrokenRepo(dir().file('users.json')),
+      userRepo: new BrokenRepo(new JsonFile(dir().file('users.json'))),
     },
     UserModuleDef,
   );

@@ -7,6 +7,7 @@ import {
   InProcInbox,
   InProcOutbox,
   InProcReplayStore,
+  JsonFile,
   JsonlOperationLog,
   type ModuleFactory,
   systemClock,
@@ -39,7 +40,9 @@ export class App {
         create: (deps) =>
           createUserModule({
             ...deps,
-            userRepo: new UserJsonRepo(join(env.dataDir, 'user.user.json')),
+            userRepo: new UserJsonRepo(
+              new JsonFile(join(env.dataDir, 'user.user.json')),
+            ),
             // gen:repos:user
           }),
       },

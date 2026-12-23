@@ -1,5 +1,5 @@
 import {
-  JsonFile,
+  type JsonFile,
   type StoredRecord,
   VersionConflict,
   VersionedRepository,
@@ -8,9 +8,16 @@ import * as v from 'valibot';
 import { UserAr, UserArDef } from '../../../platform/domain/user';
 import type { UserRepo } from '../user/user.repo';
 
-/** Номер Telegram у одного человека: двое с одним номером — испорченные данные. */
-const Rows = v.pipe(
+/** Где лежат записи: файл на диске или память. */
+export type RowsFile = Pick<JsonFile, 'read' | 'write'>;
+
+/** Записи людей: uuid и номер Telegram — у одного человека; иначе данные испорчены. */
+export const UserRows = v.pipe(
   v.array(UserArDef.state),
+  v.check(
+    (rows) => new Set(rows.map((r) => r.uuid)).size === rows.length,
+    'Один uuid у двух людей',
+  ),
   v.check(
     (rows) => new Set(rows.map((r) => r.telegramId)).size === rows.length,
     'Один номер Telegram у двух людей',
@@ -18,7 +25,7 @@ const Rows = v.pipe(
 );
 
 /**
- * Люди в JSON-файле (D-36, D-118): массив снапшотов, состояние разбирает схема
+ * Люди массивом снапшотов (D-36, D-118), состояние разбирает схема
  * Def. Битая запись — исключение, файл не перезаписывается. Запись — под
  * замком: чтение → сверка версии → запись атомарны в процессе.
  *
@@ -30,11 +37,8 @@ export class UserJsonRepo
   implements UserRepo
 {
   readonly aggregate = UserArDef;
-  private readonly file: JsonFile;
-
-  constructor(filePath: string) {
+  constructor(private readonly file: RowsFile) {
     super();
-    this.file = new JsonFile(filePath);
   }
 
   async findById(uuid: string): Promise<UserAr | undefined> {
@@ -69,6 +73,6 @@ export class UserJsonRepo
 
   private async rows() {
     const raw = await this.file.read();
-    return raw === undefined ? [] : v.parse(Rows, raw);
+    return raw === undefined ? [] : v.parse(UserRows, raw);
   }
 }

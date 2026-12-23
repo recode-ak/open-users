@@ -5,7 +5,9 @@
     "dmg-core": "git+ssh://git@github.com/recode-ak/dmg-core.git#v0.29.0",
     "@biomejs/biome": "2.5.13",
     "typescript": "^7.0.2",
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "valibot": "^1.5.0",
+    "@valibot/to-json-schema": "^1.8.0"
   },
   "version": "0.1.0",
   "type": "module",
@@ -21,8 +23,12 @@
     "docs:gen": "dmg-core docs gen",
     "docs:gen:check": "dmg-core docs gen --check"
   },
-  "dependencies": {
-    "valibot": "^1.5.0",
-    "@valibot/to-json-schema": "^1.8.0"
+  "exports": {
+    ".": "./src/index.ts",
+    "./connect": "./src/connect/index.ts"
+  },
+  "peerDependencies": {
+    "dmg-core": ">=0.29.0",
+    "valibot": "^1.5.0"
   }
 }

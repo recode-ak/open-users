@@ -35,10 +35,16 @@ export const userMap = {
   },
 } satisfies ModuleMap<typeof UserModuleDef, UserDeps, Identified>;
 
-/** Модуль user с зависимостями — для сборки приложения. */
-export function createUserModule(deps: UserDeps) {
+/**
+ * Модуль user с зависимостями — для сборки приложения. `def` — описание, под
+ * которым модуль подключён: `ApiApp` требует тот же объект, что в `dependsOn`.
+ */
+export function createUserModule(
+  deps: UserDeps,
+  def: typeof UserModuleDef = UserModuleDef,
+) {
   return new ModuleFromDef<typeof UserModuleDef, UserDeps, Identified>(
-    UserModuleDef,
+    def,
     userMap,
     deps,
   );
