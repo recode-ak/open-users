@@ -68,6 +68,16 @@ describe('проверка перед запуском', () => {
   });
 });
 
+it('работает как файл: пишет и читает сколько угодно раз', async () => {
+  await Bun.write(path, JSON.stringify([anna()]));
+  await people.read();
+  await people.write([{ ...anna(), name: 'Аня' }]);
+
+  for (const _ of [1, 2]) {
+    expect(await people.read()).toMatchObject([{ name: 'Аня' }]);
+  }
+});
+
 describe('потеря на ходу', () => {
   it('файл пропал и вернулся — отказ до перезапуска, новый не заводится', async () => {
     await Bun.write(path, JSON.stringify([anna()]));

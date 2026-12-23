@@ -186,9 +186,10 @@ describe('запись', () => {
   it('остатки убитого приёма убирает', async () => {
     await Bun.write(`${target}.import.123.abc.tmp`, '[');
     await Bun.write(`${target}.import`, '[]');
+    await Bun.write(join(dir, 'users.json'), '[]');
     await intake([anna]).save(target);
 
-    expect(readdirSync(dir)).toEqual(['user.user.json']);
+    expect(readdirSync(dir).sort()).toEqual(['user.user.json', 'users.json']);
   });
 
   it('пустой список на месте файла людей — можно', async () => {
