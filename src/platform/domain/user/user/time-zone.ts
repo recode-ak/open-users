@@ -1,23 +1,22 @@
 import * as v from 'valibot';
 
+/**
+ * Имена из базы IANA, уже проверенные `Intl`: он дорог, а пояс разбирается у
+ * каждой записи при каждом чтении. Только канонические — их конечное число.
+ */
+const known = new Set<string>();
+
 /** Регистр — как в базе IANA; псевдонимы не сводятся; неизвестное — как есть. */
 const canonical = (name: string): string => {
+  if (known.has(name)) return name;
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    const { timeZone } = new Intl.DateTimeFormat('en-US', {
       timeZone: name,
-    }).resolvedOptions().timeZone;
+    }).resolvedOptions();
+    known.add(timeZone);
+    return timeZone;
   } catch {
     return name;
-  }
-};
-
-/** Зону принимает `Intl` — набор зон берётся из движка, без своей таблицы. */
-const isKnownZone = (name: string): boolean => {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: name });
-    return true;
-  } catch {
-    return false;
   }
 };
 
@@ -33,7 +32,7 @@ export const TimeZoneVo = v.pipe(
   v.description('Часовая зона (имя IANA)'),
   v.regex(/^[A-Za-z]/),
   v.transform(canonical),
-  v.check(isKnownZone),
+  v.check((name) => known.has(name)),
 );
 
 export type TimeZoneVo = v.InferOutput<typeof TimeZoneVo>;

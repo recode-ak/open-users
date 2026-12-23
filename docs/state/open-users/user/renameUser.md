@@ -4,7 +4,7 @@
 
 Вид: UC (`useCase`) · id: `open-users/user/renameUser`
 
-Человек задаёт своё имя: оно очищается и проверяется, источник становится given. То же имя ничего не меняет. Система без человека — UNAUTHORIZED.
+Человек задаёт своё имя: оно очищается и проверяется, источник становится given. То же имя, уже заданное человеком, ничего не меняет. Система без человека — UNAUTHORIZED.
 
 Код: `src/platform/domain/user/user/uc/rename-user.uc.ts`, `src/backend/user/user/uc/rename-user.uc.ts`
 

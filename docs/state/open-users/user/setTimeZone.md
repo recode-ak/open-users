@@ -4,7 +4,7 @@
 
 Вид: UC (`useCase`) · id: `open-users/user/setTimeZone`
 
-Человек задаёт свой часовой пояс; пусто — «не задан», приложение берёт свой. Тот же пояс ничего не меняет. Система без человека — UNAUTHORIZED.
+Человек задаёт свой часовой пояс; нет поля — «не задан», приложение берёт свой. Тот же пояс ничего не меняет. Система без человека — UNAUTHORIZED.
 
 Код: `src/platform/domain/user/user/uc/set-time-zone.uc.ts`, `src/backend/user/user/uc/set-time-zone.uc.ts`
 

@@ -71,13 +71,22 @@ describe('UserJsonRepo: один номер Telegram — один человек
     expect(saved.map((r: { uuid: string }) => r.uuid)).toEqual([U1]);
   });
 
-  it('в файле двое с одним номером — исключение на чтении и записи, файл цел', async () => {
-    const twins = JSON.stringify([stored({ uuid: U1 }), stored({ uuid: U2 })]);
-    await Bun.write(file(), twins);
-    const repo = new UserJsonRepo(new JsonFile(file()));
+  it.each([
+    { title: 'номером', second: { uuid: U2 }, reason: 'Один номер Telegram' },
+    { title: 'uuid', second: { telegramId: 2 }, reason: 'Один uuid' },
+  ])(
+    'в файле двое с одним $title — исключение на чтении и записи, файл цел',
+    async ({ second, reason }) => {
+      const twins = JSON.stringify([
+        stored({ uuid: U1 }),
+        stored({ uuid: U1, ...second }),
+      ]);
+      await Bun.write(file(), twins);
+      const repo = new UserJsonRepo(new JsonFile(file()));
 
-    expect(repo.findById(U1)).rejects.toThrow('Один номер Telegram');
-    expect(repo.save(fresh(U3, 777))).rejects.toThrow('Один номер Telegram');
-    expect(await Bun.file(file()).text()).toBe(twins);
-  });
+      await expect(repo.findById(U1)).rejects.toThrow(reason);
+      await expect(repo.save(fresh(U3, 777))).rejects.toThrow(reason);
+      expect(await Bun.file(file()).text()).toBe(twins);
+    },
+  );
 });
