@@ -1,0 +1,15 @@
+{
+  "gen": {
+    "domain": "src/platform/domain/{m}",
+    "backend": "src/backend/{m}",
+    "kernel": "src/platform/kernel",
+    "assembly": "src/runners/assembly",
+    "appDef": "src/platform/domain/open-users.app.ts"
+  },
+  "graph": {
+    "app": "scripts/open-users.graph.ts"
+  },
+  "docs": {
+    "generated": ["docs/state/"]
+  }
+}

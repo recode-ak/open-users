@@ -1,0 +1,28 @@
+{
+  "name": "open-users",
+  "private": true,
+  "devDependencies": {
+    "dmg-core": "git+ssh://git@github.com/recode-ak/dmg-core.git#v0.29.0",
+    "@biomejs/biome": "2.5.13",
+    "typescript": "^7.0.2",
+    "@types/bun": "latest"
+  },
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "arch:check": "bun scripts/arch-check.ts",
+    "graph": "dmg-core graph scripts/open-users.graph.ts",
+    "check": "bun run --parallel --no-exit-on-error docs:check docs:gen:check lint tslint arch:check test",
+    "lint": "biome check .",
+    "tslint": "tsc --noEmit",
+    "test": "bun test",
+    "format": "biome check . --write",
+    "docs:check": "dmg-core docs --check",
+    "docs:gen": "dmg-core docs gen",
+    "docs:gen:check": "dmg-core docs gen --check"
+  },
+  "dependencies": {
+    "valibot": "^1.5.0",
+    "@valibot/to-json-schema": "^1.8.0"
+  }
+}
