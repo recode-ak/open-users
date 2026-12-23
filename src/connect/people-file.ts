@@ -13,12 +13,21 @@ export class PeopleFile implements RowsFile {
   private readonly disk: JsonFile | undefined;
 
   constructor(people: readonly UserFullView[], path?: string) {
-    this.rows = v.parse(UserRows, people);
+    const parsed = v.safeParse(UserRows, people);
+    if (!parsed.success) {
+      const reasons = parsed.issues.map((issue) => {
+        const path = v.getDotPath(issue);
+        return `${path === null ? 'people' : `people.${path}`} — ${issue.message}`;
+      });
+      throw new Error(`open-users: негодный пример: ${reasons.join('; ')}`);
+    }
+    this.rows = parsed.output;
     this.disk = path === undefined ? undefined : new JsonFile(path);
   }
 
   async read(): Promise<unknown> {
-    return (await this.disk?.read()) ?? this.rows;
+    const saved = await this.disk?.read();
+    return saved === undefined ? this.rows : saved;
   }
 
   async write(rows: unknown): Promise<void> {

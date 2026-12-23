@@ -11,17 +11,26 @@ import type { UserRepo } from '../user/user.repo';
 /** Где лежат записи: файл на диске или память. */
 export type RowsFile = Pick<JsonFile, 'read' | 'write'>;
 
+/** Первое повторившееся значение. */
+const repeated = <T>(values: readonly T[]): T | undefined => {
+  const seen = new Set<T>();
+  return values.find((value) => seen.size === seen.add(value).size);
+};
+
 /** Записи людей: uuid и номер Telegram — у одного человека; иначе данные испорчены. */
 export const UserRows = v.pipe(
   v.array(UserArDef.state),
-  v.check(
-    (rows) => new Set(rows.map((r) => r.uuid)).size === rows.length,
-    'Один uuid у двух людей',
-  ),
-  v.check(
-    (rows) => new Set(rows.map((r) => r.telegramId)).size === rows.length,
-    'Один номер Telegram у двух людей',
-  ),
+  v.rawCheck(({ dataset, addIssue }) => {
+    if (!dataset.typed) return;
+    const uuid = repeated(dataset.value.map((r) => r.uuid));
+    if (uuid !== undefined) {
+      addIssue({ message: `Один uuid у двух людей: ${uuid}` });
+    }
+    const telegramId = repeated(dataset.value.map((r) => r.telegramId));
+    if (telegramId !== undefined) {
+      addIssue({ message: `Один номер Telegram у двух людей: ${telegramId}` });
+    }
+  }),
 );
 
 /**

@@ -11,7 +11,10 @@ import { PeopleFile } from './people-file';
 export type UsersSource = {
   /** С кем начать: свои примеры, `person({ … })`. */
   readonly people: readonly UserFullView[];
-  /** Помнить людей между запусками; файл есть — верен он, а не `people`. */
+  /**
+   * Помнить людей между запусками; файл есть — верен он, а не `people`. Файл —
+   * одному приложению в одном процессе: двое на одном файле теряют записи.
+   */
   readonly file?: string;
 };
 

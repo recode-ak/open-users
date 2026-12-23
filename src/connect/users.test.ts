@@ -105,12 +105,31 @@ describe('users({ people }) — люди в памяти', () => {
   });
 
   it.each([
-    { title: 'uuid', twin: { uuid: ANNA.uuid, telegramId: 2 } },
-    { title: 'номер', twin: { uuid: testUuid(2), telegramId: 1 } },
-  ])('один $title у двух примеров — отказ сборки', ({ title, twin }) => {
+    {
+      title: 'uuid',
+      value: ANNA.uuid,
+      twin: { uuid: ANNA.uuid, telegramId: 2 },
+    },
+    { title: 'номер', value: 1, twin: { uuid: testUuid(2), telegramId: 1 } },
+  ])('один $title у двух примеров — отказ сборки', ({ title, value, twin }) => {
     const people = [ANNA, person({ name: 'Двойник', ...twin })];
     expect(() => start({ people })).toThrow(
-      new RegExp(`Один ${title}.* у двух людей`),
+      new RegExp(`Один ${title}.* у двух людей: ${value}`),
+    );
+  });
+
+  it('негодный пример — отказ сборки называет пример и поле', () => {
+    const people = [
+      ANNA,
+      person({
+        uuid: testUuid(2),
+        name: 'Борис',
+        telegramId: 2,
+        timeZone: 'Mars/X',
+      }),
+    ];
+    expect(() => start({ people })).toThrow(
+      /open-users: негодный пример: people\.1\.timeZone — /,
     );
   });
 
@@ -136,5 +155,14 @@ describe('users({ people, file }) — помнить между запускам
     expect(expectOk(await find(again, 2))).toEqual(boris);
     expect(expectOk(await find(again, 1))).toEqual(ANNA);
     expectErr(await find(again, 3), 'USER_TELEGRAM_NOT_FOUND');
+  });
+
+  it('в файле null — сбой, а не примеры; файл цел', async () => {
+    const file = dir().file('users.json');
+    await Bun.write(file, 'null');
+    const api = start({ people: [ANNA], file });
+
+    expectErr(await register(api, 2), 'SERVER_INTERNAL');
+    expect(await Bun.file(file).text()).toBe('null');
   });
 });
