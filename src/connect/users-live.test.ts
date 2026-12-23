@@ -180,6 +180,12 @@ describe('список любой длины', () => {
     expect(service.requests).toEqual([]);
   });
 
+  it('uuid с повтором — человек один раз', async () => {
+    const res = expectOk(await copied().byIds(ANNA.uuid, ANNA.uuid));
+    expect(names(res)).toEqual(['Анна']);
+    expect(service.requests).toEqual(['getUsersByIds:1']);
+  });
+
   const failSecond = () => {
     service.around = async (run) =>
       service.requests.length === 2 ? new Response('обрыв') : run();
@@ -230,6 +236,24 @@ describe('копия при работающем сервисе', () => {
     expect(expectOk(await app.byNumber(1)).name).toBe('Аня');
     await service.down();
     expect(names(expectOk(await app.byIds(ANNA.uuid)))).toEqual(['Аня']);
+  });
+
+  it('перечитали устаревшего и спросили незнакомого — журнал чист', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    app.later(HOUR);
+
+    expectOk(await app.byIds(ANNA.uuid, STRANGER));
+
+    expect(errors(app)).toEqual([]);
+  });
+
+  it('часы перевели назад — копия из будущего свежей не считается', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    app.later(-1);
+    expectOk(await app.byIds(ANNA.uuid));
+    expect(service.requests).toHaveLength(2);
   });
 
   it('свой возраст копии — из настройки', async () => {
@@ -327,6 +351,34 @@ describe('сервис недоступен, копия есть', () => {
       'getUserByTelegramId',
       'getUserByTelegramId',
     ]);
+  });
+
+  it('чтение, начатое до оборванной правки, сомнений не снимает — и после перезапуска', async () => {
+    const app = copied();
+    expectOk(await app.byIds(ANNA.uuid));
+    app.later(HOUR);
+    const held = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
+    service.around = async (run) => {
+      const response = await run();
+      answered.resolve();
+      await held.promise;
+      return response;
+    };
+    const reading = app.byIds(ANNA.uuid);
+    await answered.promise;
+    service.around = async (run) => {
+      await run();
+      return new Response('обрыв');
+    };
+    expectErr(await app.rename('Аня'), 'SERVICE_UNAVAILABLE');
+    service.around = (run) => run();
+    held.resolve();
+    await reading;
+
+    for (const reader of [copied(), app]) {
+      expect(names(expectOk(await reader.byIds(ANNA.uuid)))).toEqual(['Аня']);
+    }
   });
 
   it('связь оборвалась на правке — следующее чтение идёт к сервису, хотя копия свежая', async () => {
@@ -453,6 +505,24 @@ describe('ответ сервиса не по договору', () => {
       expect(expectOk(await app.byNumber(1)).name).toBe('Анна');
     },
   );
+});
+
+it('прочий отказ сервиса копией не прикрывается', async () => {
+  const app = copied();
+  expectOk(await app.byIds(ANNA.uuid));
+  app.later(HOUR);
+  service.around = async () =>
+    Response.json({
+      ok: false,
+      error: {
+        code: 'OPERATION_NOT_FOUND',
+        kind: 'not_found',
+        payload: { module: 'user', uc: 'getUserByTelegramId' },
+      },
+    });
+
+  expectErr(await app.byNumber(1), 'OPERATION_NOT_FOUND');
+  expectErr(await app.byIds(ANNA.uuid), 'OPERATION_NOT_FOUND');
 });
 
 describe('файл копии', () => {
