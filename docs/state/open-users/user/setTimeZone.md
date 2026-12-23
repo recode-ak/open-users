@@ -2,7 +2,7 @@
 
 # Сменить часовой пояс
 
-Вид: UC (`useCase`) · id: `open-users/user/setTimeZone`
+Вид: UC (`useCase`) · id: `open-users/user/setTimeZone` · открыт человеку
 
 Человек задаёт свой часовой пояс; нет поля — «не задан», приложение берёт свой. Тот же пояс ничего не меняет. Система без человека — UNAUTHORIZED.
 

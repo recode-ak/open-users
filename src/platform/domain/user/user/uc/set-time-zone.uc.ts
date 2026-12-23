@@ -10,6 +10,7 @@ export const SetTimeZoneUcDef = UseCaseDef.define({
   label: 'Сменить часовой пояс',
   description:
     'Человек задаёт свой часовой пояс; нет поля — «не задан», приложение берёт свой. Тот же пояс ничего не меняет. Система без человека — UNAUTHORIZED.',
+  visible: true,
   type: 'command',
   aggregate: UserArDef,
   callers: ['user', 'system'],

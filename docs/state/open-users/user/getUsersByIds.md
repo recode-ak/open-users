@@ -2,7 +2,7 @@
 
 # Люди по списку uuid
 
-Вид: UC (`useCase`) · id: `open-users/user/getUsersByIds`
+Вид: UC (`useCase`) · id: `open-users/user/getUsersByIds` · открыт человеку
 
 Люди в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает.
 
