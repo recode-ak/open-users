@@ -253,6 +253,7 @@
       "includes": [
         "src/**",
         "!src/runners/cli/main.ts",
+        "!src/runners/service/main.ts",
         "!**/*.test.ts",
         "!**/*.fixture.ts",
         "!**/*.test-kit.ts"

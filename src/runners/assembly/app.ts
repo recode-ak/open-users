@@ -12,7 +12,11 @@ import {
   type ModuleFactory,
   systemClock,
 } from 'dmg-core/app';
-import { createUserModule, UserJsonRepo } from '../../backend/user';
+import {
+  createUserModule,
+  LivePeopleFile,
+  UserJsonRepo,
+} from '../../backend/user';
 import { UserModuleDef } from '../../platform/domain/user/contract';
 import type { AppUser } from '../../platform/kernel/app-user';
 import type { AppEnv, AppPorts, CallerResolver } from './app.types';
@@ -28,9 +32,15 @@ import { AppCallerResolver } from './app-caller-resolver';
 export class App {
   readonly api: ApiApp<AppUser>;
   readonly callers: CallerResolver;
+  /** Только в `production`: пустой справочник годится для разработки и тестов. */
+  private readonly livePeople: LivePeopleFile | undefined;
 
   constructor(env: AppEnv, ports: AppPorts = {}) {
     const context = App.context(env, ports);
+    const file = new JsonFile(join(env.dataDir, 'user.user.json'));
+    this.livePeople =
+      env.mode === 'production' ? new LivePeopleFile(file) : undefined;
+    const people = this.livePeople ?? file;
     // Фабрики модулей — из входа пакета реализации src/backend/<m>/index.ts
     // с замыканием на репозитории. Вставляет `dmg-core gen module`
     // (Def — и в состав `AppDef`, `gen.appDef`), репозитории — `gen aggregate`.
@@ -40,9 +50,7 @@ export class App {
         create: (deps) =>
           createUserModule({
             ...deps,
-            userRepo: new UserJsonRepo(
-              new JsonFile(join(env.dataDir, 'user.user.json')),
-            ),
+            userRepo: new UserJsonRepo(people),
             // gen:repos:user
           }),
       },
@@ -50,6 +58,14 @@ export class App {
     ];
     this.api = new ApiApp(context, modules);
     this.callers = new AppCallerResolver();
+  }
+
+  /**
+   * Сколько людей на месте; нет их или файл испорчен — исключение. Вне
+   * `production` не проверяется — `undefined`.
+   */
+  async checkPeople(): Promise<number | undefined> {
+    return this.livePeople?.check();
   }
 
   /** Подписывает реакции всех модулей; возвращает остановку. */

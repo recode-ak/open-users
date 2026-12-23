@@ -22,7 +22,7 @@ const app: ArchApp = {
   project: root,
   layout: layout.dirs(),
   layers: layout.layerDirs(),
-  runners: [join(root, 'src/runners/cli')],
+  runners: [join(root, 'src/runners/cli'), join(root, 'src/runners/service')],
 };
 
 // Незаполненные TODO в Def — предупреждения; --strict делает их нарушениями.

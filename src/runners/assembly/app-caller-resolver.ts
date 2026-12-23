@@ -35,6 +35,6 @@ export class AppCallerResolver implements CallerResolver {
         `Резолвер Caller: uuid принимается только с канала ${TRUSTED_CHANNEL} — подключи модуль пользователей`,
       );
     }
-    return ok(new UserCaller({ uuid, hasRole: () => false }));
+    return ok(new UserCaller({ uuid }));
   }
 }

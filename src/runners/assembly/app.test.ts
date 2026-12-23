@@ -55,14 +55,11 @@ describe('App.callers', () => {
     ).toBeInstanceOf(GuestCaller);
   });
 
-  it('модуля пользователей нет, канал cli — по uuid UserCaller без ролей', async () => {
+  it('модуля пользователей нет, канал cli — по uuid UserCaller', async () => {
     const caller = expectOk(await makeApp().callers.resolve(USER, CLI));
 
     expect(caller).toBeInstanceOf(UserCaller);
     expect(caller.toLog()).toEqual({ kind: 'user', subjectId: USER });
-    expect(caller instanceof UserCaller && caller.user.hasRole('admin')).toBe(
-      false,
-    );
   });
 
   it('модуля пользователей нет, uuid не с канала cli — исключение конфигурации', async () => {

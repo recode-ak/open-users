@@ -1,0 +1,43 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DataDirLock } from './data-dir-lock';
+
+// С каталогом данных работает один процесс: замок записи `JsonFile` — внутри
+// процесса, двое на одном файле молча теряют записи друг друга.
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'lock-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const HOLDER = `
+  const { DataDirLock } = await import(${JSON.stringify(join(import.meta.dir, 'data-dir-lock.ts'))});
+  DataDirLock.take(process.argv[1]);
+  console.log('занял');
+  setInterval(() => {}, 1000);
+`;
+
+it('каталог занят — отказ; отпустили — свободен', () => {
+  const lock = DataDirLock.take(dir);
+
+  expect(() => DataDirLock.take(dir)).toThrow('занят другим процессом');
+  lock.release();
+  DataDirLock.take(dir).release();
+});
+
+it('каталога нет — создаётся', () => {
+  DataDirLock.take(join(dir, 'new')).release();
+});
+
+it('чужой процесс держит каталог, пока жив: убит — свободен', async () => {
+  const holder = Bun.spawn(['bun', '-e', HOLDER, dir], { stdout: 'pipe' });
+  await holder.stdout.getReader().read();
+
+  expect(() => DataDirLock.take(dir)).toThrow('занят другим процессом');
+  holder.kill('SIGKILL');
+  await holder.exited;
+  DataDirLock.take(dir).release();
+}, 30_000);

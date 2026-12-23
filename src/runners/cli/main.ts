@@ -8,20 +8,24 @@
 
 import { App } from '../assembly/app';
 import type { AppEnv } from '../assembly/app.types';
+import { DataDirLock } from '../assembly/data-dir-lock';
 import { EXIT_CONFIG, RunnerCli } from './runner-cli';
 import { RunnerEnv } from './runner-env';
 
 // Ошибка окружения — ошибка конфигурации запуска: сообщение без стека и
 // EXIT_CONFIG. Прочие исключения не ловятся — это сбой, нужен стек.
 let env: AppEnv | undefined;
+let lock: DataDirLock | undefined;
 try {
   env = new RunnerEnv(process.env).toAppEnv();
+  // Сервис работает на этом каталоге — второй писатель терял бы людей.
+  lock = DataDirLock.take(env.dataDir);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = EXIT_CONFIG;
 }
 
-if (env !== undefined) {
+if (env !== undefined && lock !== undefined) {
   const app = new App(env);
   const stop = app.start();
   try {
@@ -31,5 +35,6 @@ if (env !== undefined) {
     });
   } finally {
     stop();
+    lock.release();
   }
 }
