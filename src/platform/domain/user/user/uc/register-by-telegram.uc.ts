@@ -1,6 +1,6 @@
 import { allowAll, UseCaseDef } from 'dmg-core';
 import * as v from 'valibot';
-import { UserArDef, UserFullView } from '../user.ar';
+import { UserArDef, UserView } from '../user.ar';
 import { UserState } from '../user.state';
 
 /**
@@ -23,6 +23,6 @@ export const RegisterByTelegramUcDef = UseCaseDef.define({
     ),
     nick: v.optional(v.pipe(v.string(), v.description('Ник в Telegram'))),
   }),
-  output: UserFullView,
+  output: UserView,
   errors: [],
 });

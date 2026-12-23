@@ -49,13 +49,13 @@ export class RegisterByTelegramUc extends UseCaseFromDef<
   }
 
   protected async execute(input: Input, { known }: Loaded, uow: UnitOfWork) {
-    if (known !== undefined) return ok(known.fullView());
+    if (known !== undefined) return ok(known.view());
     const created = UserAr.create(
       { uuid: crypto.randomUUID(), ...input },
       this.now(),
     );
     if (!created.ok) return created;
     uow.register(created.value, this.resolve.userRepo);
-    return ok(created.value.fullView());
+    return ok(created.value.view());
   }
 }

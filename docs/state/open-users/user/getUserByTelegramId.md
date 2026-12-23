@@ -4,7 +4,7 @@
 
 Вид: UC (`useCase`) · id: `open-users/user/getUserByTelegramId`
 
-Человек целиком, с номером; нет такого — USER_TELEGRAM_NOT_FOUND.
+Человек с этим номером; нет такого — USER_TELEGRAM_NOT_FOUND.
 
 Код: `src/platform/domain/user/user/uc/get-user-by-telegram-id.uc.ts`, `src/backend/user/user/uc/get-user-by-telegram-id.uc.ts`
 

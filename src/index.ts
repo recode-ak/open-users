@@ -1,6 +1,6 @@
 /**
  * Вход `open-users`: описание сервиса людей для приложений — модуль, операции,
- * виды человека, отказы. Подключение — `open-users/connect`.
+ * вид человека, отказы. Подключение — `open-users/connect`.
  */
 export {
   ExternalUserModuleDef as UserModuleDef,
@@ -13,7 +13,6 @@ export {
   TimeZoneVo,
   USER_NAME_DEFAULT,
   UserErrors,
-  UserFullView,
   UserName,
   UserView,
 } from './platform/domain/user/contract';

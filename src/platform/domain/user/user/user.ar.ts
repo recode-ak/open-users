@@ -21,20 +21,8 @@ export const UserArDef = AggregateDef.define({
   errors: UserErrors,
 });
 
-/** Человек без номера Telegram — ответ по uuid и на любую правку. */
+/** Человек, каким его видят приложения, — без версии и дня правки записи. */
 export const UserView = v.pick(UserState, [
-  'uuid',
-  'name',
-  'nameSource',
-  'nick',
-  'timeZone',
-  'createdAt',
-]);
-
-export type UserView = v.InferOutput<typeof UserView>;
-
-/** Человек целиком — ответ по номеру Telegram. */
-export const UserFullView = v.pick(UserState, [
   'uuid',
   'name',
   'nameSource',
@@ -44,7 +32,7 @@ export const UserFullView = v.pick(UserState, [
   'createdAt',
 ]);
 
-export type UserFullView = v.InferOutput<typeof UserFullView>;
+export type UserView = v.InferOutput<typeof UserView>;
 
 /** Вход создания: имя и ник — сырые, из Telegram. */
 export type CreateUser = {
@@ -87,22 +75,19 @@ export class UserAr extends Aggregate<typeof UserArDef, UserView> {
 
   // ── Вопросы ──
 
-  /** Без номера; необязательные поля — только если есть. */
+  /** Необязательные поля — только если есть. */
   override view(): UserView {
-    const { uuid, name, nameSource, nick, timeZone, createdAt } = this.state;
+    const { uuid, name, nameSource, telegramId, nick, timeZone, createdAt } =
+      this.state;
     return {
       uuid,
       name,
       ...(nameSource === undefined ? {} : { nameSource }),
+      telegramId,
       ...(nick === undefined ? {} : { nick }),
       ...(timeZone === undefined ? {} : { timeZone }),
       createdAt,
     };
-  }
-
-  /** Целиком, с номером. */
-  fullView(): UserFullView {
-    return { ...this.view(), telegramId: this.state.telegramId };
   }
 
   // ── Мутации ──

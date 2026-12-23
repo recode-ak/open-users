@@ -186,36 +186,25 @@ describe('UserAr.syncNick', () => {
   });
 });
 
-describe('UserAr — два вида человека', () => {
-  const full = stored({
-    nick: 'ivan',
-    timeZone: 'Asia/Oral',
-    nameSource: 'given',
-  });
-  const shown = {
-    uuid: USER,
-    name: 'Иван',
-    nameSource: 'given',
-    nick: 'ivan',
-    timeZone: 'Asia/Oral',
-    createdAt: T0,
-  } as const;
-
-  it('без номера — ни номера, ни служебных полей записи', () => {
-    expect(UserAr.restore(full).view()).toStrictEqual(shown);
-  });
-
-  it('целиком — то же и номер', () => {
-    expect(UserAr.restore(full).fullView()).toStrictEqual({
-      ...shown,
+describe('UserAr.view', () => {
+  it('человек целиком, без служебных полей записи', () => {
+    const person = {
+      uuid: USER,
+      name: 'Иван',
+      nameSource: 'given',
       telegramId: 123,
-    });
+      nick: 'ivan',
+      timeZone: 'Asia/Oral',
+      createdAt: T0,
+    } as const;
+    expect(UserAr.restore(stored(person)).view()).toStrictEqual(person);
   });
 
   it('необязательных полей в записи нет — нет и ключей', () => {
     expect(UserAr.restore(stored()).view()).toStrictEqual({
       uuid: USER,
       name: 'Иван',
+      telegramId: 123,
       createdAt: T0,
     });
   });

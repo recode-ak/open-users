@@ -4,7 +4,7 @@
 
 Вид: UC (`useCase`) · id: `open-users/user/getUsersByIds`
 
-Люди без номера Telegram, в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает.
+Люди в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает.
 
 Код: `src/platform/domain/user/user/uc/get-users-by-ids.uc.ts`, `src/backend/user/user/uc/get-users-by-ids.uc.ts`
 

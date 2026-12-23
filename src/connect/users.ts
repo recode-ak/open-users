@@ -3,14 +3,14 @@ import type { ModuleFactory } from 'dmg-core/app';
 import { createUserModule, UserJsonRepo } from '../backend/user';
 import {
   ExternalUserModuleDef,
-  type UserFullView,
+  type UserView,
 } from '../platform/domain/user/contract';
 import { PeopleFile } from './people-file';
 
 /** Откуда люди. Без сервиса: тот же модуль в процессе приложения. */
 export type UsersSource = {
   /** С кем начать: свои примеры, `person({ … })`. */
-  readonly people: readonly UserFullView[];
+  readonly people: readonly UserView[];
   /**
    * Помнить людей между запусками; файл есть — верен он, а не `people`. Файл —
    * одному приложению в одном процессе: двое на одном файле теряют записи.

@@ -32,6 +32,7 @@
 | `uuid` | string (uuid) | да | Идентификатор сущности |
 | `name` | string | да | Имя человека |
 | `nameSource` | "default" \| "given" | нет | Источник имени: default — имя по умолчанию, временное; given — задано самим человеком. Нет поля — имя из Telegram, пригодное |
+| `telegramId` | integer | да | Номер Telegram человека |
 | `nick` | string | нет | Ник в Telegram |
 | `timeZone` | string | нет | Часовая зона (имя IANA) |
 | `createdAt` | integer | да | Время создания |

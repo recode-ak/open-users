@@ -118,7 +118,7 @@ describe('getUsersByIds', () => {
       testTrace(),
     );
 
-  it('порядок входа без повторов, неизвестного нет нигде, номера в ответе нет', async () => {
+  it('порядок входа без повторов, неизвестного нет нигде, номер в ответе есть', async () => {
     seed();
     seed({ uuid: testUuid(2), telegramId: 2, name: 'Мария' });
 
@@ -126,9 +126,11 @@ describe('getUsersByIds', () => {
       await ask([testUuid(2), testUuid(9), USER, testUuid(2)]),
     );
 
-    expect(res.users.map((u) => u.name)).toEqual(['Мария', 'Иван']);
+    expect(res.users.map((u) => [u.name, u.telegramId])).toEqual([
+      ['Мария', 2],
+      ['Иван', 123],
+    ]);
     expect(res.unavailable).toEqual([]);
-    expect(res.users.some((u) => 'telegramId' in u)).toBe(false);
   });
 
   it('список длиннее 100 принимается', async () => {
@@ -197,14 +199,13 @@ describe('registerByTelegram', () => {
 
 describe('правка своей записи', () => {
   it.each(EDITS)(
-    '$title: сам человек и операция от его имени; ответ без номера; повтор не пишет',
+    '$title: сам человек и операция от его имени; ответ — человек целиком; повтор не пишет',
     async ({ edit, changed }) => {
       seed();
 
       const res = expectOk(await edit(self));
 
-      expect(res).toMatchObject({ uuid: USER, ...changed });
-      expect('telegramId' in res).toBe(false);
+      expect(res).toMatchObject({ uuid: USER, telegramId: 123, ...changed });
       expect(repo.restoredOrThrow(USER).snapshot()).toMatchObject(changed);
       expect(expectOk(await edit(onBehalf))).toEqual(res);
       expect(repo.saved).toHaveLength(1);

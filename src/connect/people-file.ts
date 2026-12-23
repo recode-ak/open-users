@@ -1,7 +1,7 @@
 import { JsonFile } from 'dmg-core/app';
 import * as v from 'valibot';
 import { type RowsFile, UserRows } from '../backend/user';
-import type { UserFullView } from '../platform/domain/user/contract';
+import type { UserView } from '../platform/domain/user/contract';
 
 /**
  * Люди без сервиса: с `path` помнятся между запусками, без него — до конца
@@ -12,7 +12,7 @@ export class PeopleFile implements RowsFile {
   private rows: unknown;
   private readonly disk: JsonFile | undefined;
 
-  constructor(people: readonly UserFullView[], path?: string) {
+  constructor(people: readonly UserView[], path?: string) {
     const parsed = v.safeParse(UserRows, people);
     if (!parsed.success) {
       const reasons = parsed.issues.map((issue) => {

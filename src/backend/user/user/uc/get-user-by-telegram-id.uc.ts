@@ -30,6 +30,6 @@ export class GetUserByTelegramIdUc extends UseCaseFromDef<
   }
 
   protected async execute(_: Input, { user }: Loaded) {
-    return ok(user.fullView());
+    return ok(user.view());
   }
 }

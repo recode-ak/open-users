@@ -11,7 +11,7 @@ export const GetUsersByIdsUcDef = UseCaseDef.define({
   name: 'getUsersByIds',
   label: 'Люди по списку uuid',
   description:
-    'Люди без номера Telegram, в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает.',
+    'Люди в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает.',
   type: 'query',
   aggregate: UserArDef,
   callers: ['guest', 'user', 'system'],

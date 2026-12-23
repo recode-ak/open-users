@@ -28,8 +28,8 @@
 
 | Узел | Описание | Свойства |
 |---|---|---|
-| [Человек по номеру Telegram](getUserByTelegramId.md) `getUserByTelegramId` | Человек целиком, с номером; нет такого — USER_TELEGRAM_NOT_FOUND. | type: query; callers: system |
-| [Люди по списку uuid](getUsersByIds.md) `getUsersByIds` | Люди без номера Telegram, в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает. | type: query; callers: guest, user, system |
+| [Человек по номеру Telegram](getUserByTelegramId.md) `getUserByTelegramId` | Человек с этим номером; нет такого — USER_TELEGRAM_NOT_FOUND. | type: query; callers: system |
+| [Люди по списку uuid](getUsersByIds.md) `getUsersByIds` | Люди в порядке входа и без повторов. Кого нет ни в users, ни в unavailable, того сервис не знает. | type: query; callers: guest, user, system |
 | [Зарегистрировать по Telegram](registerByTelegram.md) `registerByTelegram` | Человек с этим номером: есть — он же, без изменений; нет — новый. Непригодное или пустое имя становится «Без имени». Повтор и одновременный второй запрос получают того же человека. | type: command; callers: system |
 | [Сменить имя](renameUser.md) `renameUser` | Человек задаёт своё имя: оно очищается и проверяется, источник становится given. То же имя, уже заданное человеком, ничего не меняет. Система без человека — UNAUTHORIZED. | type: command; callers: user, system |
 | [Сменить часовой пояс](setTimeZone.md) `setTimeZone` | Человек задаёт свой часовой пояс; нет поля — «не задан», приложение берёт свой. Тот же пояс ничего не меняет. Система без человека — UNAUTHORIZED. | type: command; callers: user, system |
