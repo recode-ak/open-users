@@ -21,7 +21,8 @@ fail() {
 
 # Перезапуск снял бы защиту сервиса: сколько людей было, помнит только процесс.
 refuse_lost() {
-  if [ ! -e "$PEOPLE" ] && [ -e data/oplog ]; then
+  # Работал ли здесь сервис: журнал операций или снимки людей.
+  if [ ! -e "$PEOPLE" ] && { [ -e data/oplog ] || compgen -G "db-backups/*/$PEOPLE" >/dev/null; }; then
     fail "сервис здесь работал, а файла людей нет — $LOST"
   fi
   local code
@@ -46,8 +47,8 @@ checkout() {
   exec bash scripts/deploy.sh --install "$previous"
 }
 
-# Свой Bun в каталоге сервиса, версия — .bun-version: общий Bun сервера старше,
-# не читает bun.lock и не ставит dmg-core (ищет его в npm). Соседей не трогает.
+# Свой Bun в каталоге сервиса, версия — .bun-version: обновление общего Bun
+# сервис не задевает. Bun старше 1.4 не ставит dmg-core: ищет его в npm.
 dependencies() {
   local version bun="$PWD/.tools/node_modules/.bin/bun"
   version="$(cat .bun-version)"

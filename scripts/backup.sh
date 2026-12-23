@@ -53,7 +53,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-if [ ! -e "$SOURCE" ] && [ ! -e data/oplog ]; then
+# Ни журнала операций, ни снимков — сервис здесь ещё не работал.
+if [ ! -e "$SOURCE" ] && [ ! -e data/oplog ] && ! compgen -G "db-backups/*/$SOURCE" >/dev/null; then
   echo "⏭️  Людей ещё не принимали"
   exit 10
 fi
