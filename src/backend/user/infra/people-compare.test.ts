@@ -29,6 +29,7 @@ it('копия приложения: потерянные, другие поля
     ],
     clashes: [],
     renamed: [],
+    broken: [],
   });
 });
 
@@ -57,6 +58,7 @@ it('файл школы: роли не мешают; день правки — �
     differs: [{ uuid: id(2), fields: ['name'], seenAt: T1, updatedAt: T0 }],
     clashes: [],
     renamed: [],
+    broken: [],
   });
 });
 
@@ -96,4 +98,20 @@ it('файл не похож ни на копию, ни на людей — ис
   expect(() => comparePeople([person(1)], [{ имя: 'Анна' }])).toThrow(
     'не копия и не файл людей',
   );
+});
+
+it('битая запись названа местом, остальные сверены', () => {
+  const { telegramId: _, ...noNumber } = person(2);
+  const found = comparePeople(
+    [person(1), person(2), person(3)],
+    [person(1), noNumber, 7],
+  );
+
+  expect(found).toMatchObject({
+    source: 'people',
+    people: 1,
+    broken: [`запись 2 (${id(2)})`, 'запись 3 (—)'],
+    onlyInService: [id(3)],
+    missing: [],
+  });
 });

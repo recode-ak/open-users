@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { JsonFile } from 'dmg-core/app';
 import {
@@ -24,6 +25,9 @@ export class PeopleFiles {
 
   /** Примет ли каталог людей; нет — исключение. */
   async refuseUsed(): Promise<void> {
+    if (!existsSync(this.dataDir)) {
+      throw new Error(`Каталога данных нет: ${this.dataDir}`);
+    }
     await PeopleIntake.refuseUsed(peoplePath(this.dataDir));
   }
 

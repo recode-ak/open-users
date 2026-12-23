@@ -120,11 +120,12 @@ export class PeopleCommands {
 
   /** Печатает расхождения; `true` — их нет. */
   private differences(found: PeopleComparison): boolean {
-    const { missing, onlyInService, differs, clashes, renamed } = found;
+    const { missing, onlyInService, differs, clashes, renamed, broken } = found;
     const lines: string[] = [];
     if (renamed.length > 0) {
       this.out(`Имя приведено при приёме: ${renamed.join(', ')}`);
     }
+    if (broken.length > 0) lines.push(`Не разобрать: ${broken.join(', ')}`);
     if (missing.length > 0) lines.push(`Нет в сервисе: ${missing.join(', ')}`);
     if (onlyInService.length > 0) {
       // Копия знает лишь тех, о ком приложение спрашивало.

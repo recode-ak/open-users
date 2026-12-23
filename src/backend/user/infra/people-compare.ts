@@ -2,9 +2,11 @@ import * as v from 'valibot';
 import { UserArDef, UserView } from '../../../platform/domain/user';
 import { withIntakeName } from './intake-name';
 
-const People = v.array(UserArDef.state);
-/** Копия приложения: `UsersCopy` из `src/connect`. */
-const Copy = v.array(v.object({ user: UserView, at: v.number() }));
+const Person = UserArDef.state;
+const People = v.array(Person);
+/** Строка копии приложения: `UsersCopy` из `src/connect`. */
+const CopyRow = v.object({ user: UserView, at: v.number() });
+const WithUuid = v.object({ uuid: UserView.entries.uuid });
 
 const FIELDS = Object.keys(UserView.entries).filter(
   (field) => field !== 'uuid',
@@ -14,6 +16,8 @@ export type PeopleComparison = {
   /** Копия приложения — только те, о ком оно спрашивало; файл людей — все. */
   readonly source: 'copy' | 'people';
   readonly people: number;
+  /** Записи файла, которые не разобрать: их сверяют глазами. */
+  readonly broken: readonly string[];
   /** Есть в файле, сервис не знает ни uuid, ни номера. */
   readonly missing: readonly string[];
   readonly onlyInService: readonly string[];
@@ -48,7 +52,7 @@ export function comparePeople(
 ): PeopleComparison {
   const service = parseAs(People, serviceRows);
   if (service === undefined) throw new Error('файл людей сервиса не читается');
-  const { source, seen } = readSeen(file);
+  const { source, seen, broken } = readSeen(file);
   const byUuid = new Map(service.map((row) => [row.uuid, row]));
   const byNumber = new Map(service.map((row) => [row.telegramId, row]));
   const missing: string[] = [];
@@ -74,11 +78,15 @@ export function comparePeople(
     const { uuid, updatedAt } = row;
     differs.push({ uuid, fields, seenAt, updatedAt });
   }
-  const inFile = new Set(seen.map(({ user }) => user.uuid));
+  const inFile = new Set([
+    ...seen.map(({ user }) => user.uuid),
+    ...broken.map(({ uuid }) => uuid),
+  ]);
   const twins = new Set(clashes.map(({ inService }) => inService));
   return {
     source,
     people: seen.length,
+    broken: broken.map(({ place }) => place),
     missing,
     onlyInService: service
       .map(({ uuid }) => uuid)
@@ -89,33 +97,52 @@ export function comparePeople(
   };
 }
 
-function readSeen(file: unknown): {
+type Broken = { readonly place: string; readonly uuid: string | undefined };
+
+type SeenFile = {
   source: PeopleComparison['source'];
   seen: readonly Seen[];
-} {
-  if (Array.isArray(file) && file.length === 0) {
+  broken: readonly Broken[];
+};
+
+/** Битая запись не мешает сверить остальных: приём её мог пропустить. */
+function readSeen(file: unknown): SeenFile {
+  if (!Array.isArray(file)) throw new Error('не копия и не файл людей');
+  if (file.length === 0) {
     throw new Error('в файле никого нет: сверять не с чем');
   }
-  const copy = parseAs(Copy, file);
-  if (copy) {
-    return {
-      source: 'copy',
-      // 0 — после правки: когда ответ был верен, копия не знает.
-      seen: copy.map(({ user, at }) => ({ user, seenAt: at || undefined })),
-    };
+  const copy = readRows(file, CopyRow, ({ user, at }) => ({
+    user,
+    // 0 — после правки: когда ответ был верен, копия не знает.
+    seenAt: at || undefined,
+  }));
+  if (copy.seen.length > 0) return { source: 'copy', ...copy };
+  const people = readRows(file, Person, (user) => ({
+    user,
+    seenAt: user.updatedAt,
+    taken: withIntakeName(user),
+  }));
+  if (people.seen.length > 0) return { source: 'people', ...people };
+  throw new Error('не копия и не файл людей');
+}
+
+function readRows<S extends v.GenericSchema>(
+  file: readonly unknown[],
+  schema: S,
+  toSeen: (row: v.InferOutput<S>) => Seen,
+) {
+  const seen: Seen[] = [];
+  const broken: Broken[] = [];
+  for (const [index, raw] of file.entries()) {
+    const row = parseAs(schema, raw);
+    if (row !== undefined) {
+      seen.push(toSeen(row));
+      continue;
+    }
+    const uuid = parseAs(WithUuid, raw)?.uuid;
+    broken.push({ place: `запись ${index + 1} (${uuid ?? '—'})`, uuid });
   }
-  const people = parseAs(People, file);
-  if (people === undefined) {
-    throw new Error('не копия и не файл людей, либо в нём есть битые записи');
-  }
-  return {
-    source: 'people',
-    seen: people.map((user) => ({
-      user,
-      seenAt: user.updatedAt,
-      taken: withIntakeName(user),
-    })),
-  };
+  return { seen, broken };
 }
 
 /** Без замечаний схемы: в них имена и номера людей. */

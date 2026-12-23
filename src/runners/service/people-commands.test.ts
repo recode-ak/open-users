@@ -95,6 +95,14 @@ describe('import', () => {
     expect(out.at(-1)).toContain('возьми чистый каталог');
   });
 
+  it('каталога данных нет — предпросмотр отказывает, как и запись', async () => {
+    await give(source, [pupil(1)]);
+    rmSync(data, { recursive: true });
+
+    expect(await run('import', source)).toBe(EXIT_REJECTED);
+    expect(out.at(-1)).toBe(`Каталога данных нет: ${data}`);
+  });
+
   it('пары — отказ, не записано даже с --write', async () => {
     await give(source, [pupil(1), pupil(2, { telegramId: 5001 })]);
 
@@ -146,6 +154,17 @@ describe('compare', () => {
       `Другие поля у ${id(1)}: name; файл — 2026-06-01T10:00:00.000Z, правка в сервисе — 2026-06-02T00:00:00.000Z`,
       `Один номер, разные uuid: в файле ${id(2)}, в сервисе ${id(9)}`,
     ]);
+  });
+
+  it('битая запись файла — расхождение, а не отказ сверять', async () => {
+    await give(people(), [stored({ uuid: id(1), telegramId: 5001 })]);
+    await give(source, [
+      stored({ uuid: id(1), telegramId: 5001 }),
+      { uuid: id(9), name: 'Бот' },
+    ]);
+
+    expect(await run('compare', source)).toBe(EXIT_REJECTED);
+    expect(out.slice(1)).toEqual([`Не разобрать: запись 2 (${id(9)})`]);
   });
 
   it('приведённые имена названы, но это не расхождение', async () => {

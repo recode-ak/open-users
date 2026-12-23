@@ -4,10 +4,11 @@
 # Сервис заменяет файл людей целиком (rename), поэтому копия файла при
 # работающем сервисе — всегда целый снимок. Журнал операций в снимок не входит.
 #
-#   bash scripts/backup.sh [причина] [--force]   # scheduled, pre-deploy, manual…
+#   bash scripts/backup.sh [причина] [--force] [--fewer]   # scheduled, pre-deploy, manual…
 #   bash scripts/backup.sh --verify <снимок>
 #
-# Коды: 0 — снимок создан, 10 — данные не менялись, 1 — ошибка.
+# --fewer — людей меньше, чем в прошлом снимке, и это верно: после восстановления.
+# Коды: 0 — снимок создан, 10 — данные не менялись или людей ещё не принимали, 1 — ошибка.
 set -euo pipefail
 umask 077
 
@@ -17,21 +18,57 @@ SDK_DIR="${BACKUP_SDK_DIR:-${HOME}/server-ops}"
 source "${SDK_DIR}/lib/backup-contract.sh"
 
 SOURCE="data/user.user.json"
+
+# Проверка переписывает манифест; дату вернуть, иначе старый снимок станет
+# «свежим» и плановый пропустит час.
+verify() {
+  local manifest="${1%/}/manifest.json" stamp code=0
+  stamp="$(mktemp)"
+  if [ -f "$manifest" ]; then touch -r "$manifest" "$stamp"; fi
+  bc_verify_snapshot "$1" || code=$?
+  if [ -f "$manifest" ]; then touch -r "$stamp" "$manifest"; fi
+  rm -f "$stamp"
+  return "$code"
+}
+
+# Сколько людей в файле; не список — ошибка.
+people() {
+  python3 -c 'import json,sys
+rows = json.load(open(sys.argv[1]))
+assert isinstance(rows, list)
+print(len(rows))' "$1" 2>/dev/null
+}
+
 REASON="manual"
 FORCE=0
+FEWER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1 ;;
-    --verify) bc_verify_snapshot "${2:?укажи каталог снимка}"; exit ;;
+    --fewer) FEWER=1 ;;
+    --verify) verify "${2:?укажи каталог снимка}"; exit ;;
     -*) echo "неизвестная опция: $1" >&2; exit 1 ;;
     *) REASON="$1" ;;
   esac
   shift
 done
 
-# Пропавший или пустой файл — потеря людей: снимок с него вытеснил бы целые.
-if ! python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])))' "$SOURCE" 2>/dev/null; then
+if [ ! -e "$SOURCE" ] && [ ! -e data/oplog ]; then
+  echo "⏭️  Людей ещё не принимали"
+  exit 10
+fi
+# Пропавший, пустой или похудевший файл — потеря людей (их не удаляют): снимок
+# с него вытеснил бы целые.
+NOW="$(people "$SOURCE" || true)"
+if [ "${NOW:-0}" = 0 ]; then
   echo "❌ людей нет или файл не читается: $SOURCE" >&2
+  exit 1
+fi
+# По имени каталога, то есть по времени снимка.
+LAST="$(find db-backups -mindepth 3 -maxdepth 3 -path "*/$SOURCE" 2>/dev/null | sort | tail -1)"
+BEFORE="$([ -z "$LAST" ] || people "$LAST" || true)"
+if [ "$FEWER" = 0 ] && [ "$NOW" -lt "${BEFORE:-0}" ]; then
+  echo "❌ людей стало меньше: $NOW, в снимке ${LAST%%/data/*} — $BEFORE. docs/guides/deploy.md, «Людей не стало»" >&2
   exit 1
 fi
 
@@ -44,7 +81,12 @@ if [ "$BC_STATE" = skip ] && [ "$FORCE" = 0 ]; then
 fi
 
 SNAP="$(bc_new_snapshot)"
-cp -p "$SOURCE" "${SNAP}/data/"
-bc_finalize "$SNAP" >/dev/null
+# Состояние источника SDK запоминает после копирования: правка между ними не
+# попала бы ни в этот снимок, ни в следующий.
+for _ in 1 2 3 4 5; do
+  cp -p "$SOURCE" "${SNAP}/data/"
+  bc_finalize "$SNAP" >/dev/null
+  if cmp -s "$SOURCE" "${SNAP}/$SOURCE"; then break; fi
+done
 bc_verify_snapshot "$SNAP" || { echo "❌ снимок не прошёл проверку: $SNAP" >&2; exit 1; }
 echo "✅ Снимок: $SNAP"
