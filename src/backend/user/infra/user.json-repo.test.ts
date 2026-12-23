@@ -3,7 +3,7 @@ import type { StateOf } from 'dmg-core';
 import { VersionConflict } from 'dmg-core/app';
 import { expectOk, RepoContract, testUuid, useTempDir } from 'dmg-core/testing';
 import { UserAr, type UserArDef } from '../../../platform/domain/user';
-import { stored, T0 } from '../../../platform/domain/user/user/user.fixture';
+import { stored, T0 } from '../../../platform/domain/user/testing';
 import type { UserRepo } from '../user/user.repo';
 import { UserRepoFake } from '../user/user.repo.fake';
 import { UserJsonRepo } from './user.json-repo';

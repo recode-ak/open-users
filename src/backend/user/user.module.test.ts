@@ -26,7 +26,7 @@ import {
   type UserArDef,
   UserModuleDef,
 } from '../../platform/domain/user';
-import { stored, USER } from '../../platform/domain/user/user/user.fixture';
+import { stored, USER } from '../../platform/domain/user/testing';
 import { UserRepoFake } from './user/user.repo.fake';
 import { createUserModule } from './user.module';
 

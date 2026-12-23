@@ -2,6 +2,7 @@ import { expect, it } from 'bun:test';
 import { type Identified, SystemCaller } from 'dmg-core';
 import { ModuleFacades } from 'dmg-core/app';
 import {
+  expectErr,
   expectOk,
   testAppContext,
   testTrace,
@@ -45,4 +46,27 @@ it('две регистрации с одним номером разом — о
 
   expect(expectOk(first)).toEqual(expectOk(second));
   expect(await Bun.file(file).json()).toHaveLength(1);
+});
+
+it('прочий сбой не повторяется', async () => {
+  let searches = 0;
+  class BrokenRepo extends UserJsonRepo {
+    override async findByTelegramId(): Promise<undefined> {
+      searches++;
+      throw new Error('файл испорчен');
+    }
+  }
+  const uc = new RegisterByTelegramUc(
+    {
+      app: testAppContext().app,
+      facades: new ModuleFacades(),
+      userRepo: new BrokenRepo(dir().file('users.json')),
+    },
+    UserModuleDef,
+  );
+
+  const res = await uc.handle({ telegramId: 5 }, system, testTrace());
+
+  expectErr(res, 'SERVER_INTERNAL');
+  expect(searches).toBe(1);
 });
